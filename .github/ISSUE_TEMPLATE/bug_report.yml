@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a crash, rendering glitch, or file-opening issue in Omnia
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please share details below so **MR NOBODY** and contributors can reproduce and fix the issue.
+        Do not attach private or confidential files.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: file_type
+    attributes:
+      label: File type & approximate size
+      placeholder: Example - .pdf (12 MB) or .docx (500 KB)
+    validations:
+      required: false
+  - type: dropdown
+    id: mode
+    attributes:
+      label: View mode used
+      options:
+        - Smart
+        - Text
+        - Strings
+        - Hex
+        - Info
+        - Split Compare
+        - Edit Mode / Book Mode
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a file
+        2. Click '...'
+        3. See error
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows & Omnia version
+      placeholder: Example - Windows 11, Omnia v1.0.0
+    validations:
+      required: false

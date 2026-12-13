@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="author" content="MR NOBODY" />
+  <title>Omnia — One Reader for Everything</title>
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-group brand-cluster">
+        <div class="brand">
+          <svg class="brand-logo" viewBox="0 0 64 64" width="30" height="30" aria-label="Omnia Logo">
+            <defs>
+              <linearGradient id="ufrBg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#0f172a"/>
+                <stop offset="100%" stop-color="#2563eb"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#ufrBg)"/>
+            <path d="M14 10h24l8 8v34H14z" fill="#f8fafc"/>
+            <path d="M38 10v8h8z" fill="#cbd5e1"/>
+            <rect x="19" y="22" width="18" height="3" rx="1" fill="#64748b"/>
+            <rect x="19" y="28" width="22" height="3.5" rx="1" fill="#facc15"/>
+            <rect x="19" y="35" width="16" height="3" rx="1" fill="#64748b"/>
+            <rect x="19" y="41" width="20" height="3" rx="1" fill="#94a3b8"/>
+            <circle cx="42" cy="40" r="10" fill="rgba(56,189,248,0.35)" stroke="#0ea5e9" stroke-width="3.5"/>
+            <line x1="49" y1="47" x2="57" y2="55" stroke="#0ea5e9" stroke-width="4.5" stroke-linecap="round"/>
+          </svg>
+          <div class="brand-text">
+            <span class="brand-title">Omnia</span>
+            <span class="brand-sub">One Reader for Everything</span>
+          </div>
+        </div>
+
+        <div class="cluster-pill file-nav-cluster">
+          <button id="btnOpen" class="btn btn-primary" title="Open any file (Ctrl+O)">Open File</button>
+          <button id="btnBackArchive" class="btn btn-sm btn-primary" style="display:none;" title="Return to archive file list">← Archive</button>
+          <button id="btnCloseFile" class="btn btn-sm btn-ghost" style="display:none;" title="Close current file">Close</button>
+        </div>
+      </div>
+
+      <div class="file-title-bar">
+        <span id="fileName" class="file-name">No file opened</span>
+        <span id="dirtyDot" class="dirty-badge" style="display:none;">Unsaved</span>
+        <span id="formatPill" class="format-pill" style="display:none;"></span>
+      </div>
+
+      <div class="topbar-group right-cluster">
+        <div class="cluster-pill edit-cluster">
+          <button id="btnEdit" class="btn btn-sm" style="display:none;" title="Edit plain text &amp; highlight">Edit</button>
+          <button id="btnSave" class="btn btn-sm btn-success" style="display:none;" title="Save changes (Ctrl+S)">Save</button>
+        </div>
+
+        <div id="modeFold" class="mode-fold" style="display:none;">
+          <button id="modeFoldBtn" type="button" class="tool-fold-toggle" title="Switch view mode (Smart / Text / Strings / Hex / Info)">
+            <span class="fold-icon">◫</span><span>View: Smart</span><span class="fold-caret">▾</span>
+          </button>
+          <div id="modePills" class="mode-pills" style="display:none;">
+            <button class="mode-pill active" data-mode="auto">Smart</button>
+            <button class="mode-pill" data-mode="text">Text</button>
+            <button class="mode-pill" data-mode="strings">Strings</button>
+            <button class="mode-pill" data-mode="hex">Hex</button>
+            <button class="mode-pill" data-mode="info">Info</button>
+          </div>
+        </div>
+
+        <div class="cluster-pill util-cluster">
+          <button id="btnReveal" class="btn btn-sm btn-ghost" style="display:none;" title="Show in File Explorer">Folder</button>
+          <button id="btnSplit" class="btn btn-sm btn-ghost" style="display:none;" title="Compare two files side by side">⇄ Split</button>
+          <button id="btnReaderMode" class="btn btn-sm btn-ghost" style="display:none;" title="Full Screen Book Mode (F11)">Full Screen</button>
+          <div id="themeFold" class="theme-fold">
+            <button id="themeFoldBtn" type="button" class="theme-fold-btn" title="Choose App Theme">
+              <span class="theme-swatch-dot" aria-hidden="true"></span>
+              <span id="themeFoldLabel">Theme: System</span>
+              <span class="fold-caret">▾</span>
+            </button>
+            <div id="themeMenu" class="theme-menu">
+              <button type="button" class="theme-opt" data-theme-choice="light">
+                <span class="theme-opt-dot light"></span>Light
+              </button>
+              <button type="button" class="theme-opt" data-theme-choice="dark">
+                <span class="theme-opt-dot dark"></span>Dark
+              </button>
+              <button type="button" class="theme-opt" data-theme-choice="system">
+                <span class="theme-opt-dot system"></span>System
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="tabBarWrap" class="tab-bar-wrap" style="display:none;">
+      <button id="tabScrollLeft" type="button" class="tab-scroll-btn" style="display:none;" title="Scroll tabs left">◀</button>
+      <div id="tabBar" class="tab-bar"></div>
+      <button id="tabScrollRight" type="button" class="tab-scroll-btn" style="display:none;" title="Scroll tabs right">▶</button>
+      <button id="tabAddPinned" type="button" class="tab-add-btn" title="Open another file in a new tab (Ctrl+O)">+ Open File</button>
+    </div>
+
+    <div id="subbar" class="subbar" style="display:none;">
+      <div class="subbar-anchor">
+        <button id="btnSubBackArchive" class="btn btn-sm btn-primary" style="display:none;flex-shrink:0;" title="Return to archive file list">← Back to Archive</button>
+        <div id="subbarLeft" class="subbar-left"></div>
+      </div>
+      <div id="subbarRight" class="subbar-right">
+        <div class="search-box" id="findBox" style="display:none;">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="findInput" type="text" placeholder="Search topic or text (Ctrl+F)..." />
+          <span id="findCount"></span>
+          <button id="findPrev" class="find-nav-btn" title="Previous match (Shift+Enter)">▲</button>
+          <button id="findNext" class="find-nav-btn" title="Next match (Enter)">▼</button>
+          <button id="findClear" class="find-nav-btn" title="Clear search">×</button>
+        </div>
+        <div id="splitSubControls" class="split-sub-controls" style="display:none;">
+          <select id="splitSourceSelect" class="select-input" style="max-width:165px;" title="Choose file for right pane"></select>
+          <button id="splitBrowseBtn" type="button" class="btn btn-sm" title="Browse file for right pane">Browse...</button>
+          <div class="cluster-pill split-zoom-pill">
+            <button id="splitZoomOut" type="button" class="btn btn-sm btn-ghost" title="Right zoom out">−</button>
+            <span id="splitZoomLbl" style="min-width:36px;text-align:center;font-weight:600;">100%</span>
+            <button id="splitZoomIn" type="button" class="btn btn-sm btn-ghost" title="Right zoom in">+</button>
+            <button id="splitFitBtn" type="button" class="btn btn-sm btn-ghost" title="Fit right page width">Fit</button>
+          </div>
+          <div id="splitFindGroup" class="split-find-pill" style="display:none;" title="Matches in right PDF">
+            <span class="split-find-tag">R:</span>
+            <span id="splitFindCount">0</span>
+            <button id="splitFindPrev" type="button" class="find-nav-btn" title="Previous match in right PDF">▲</button>
+            <button id="splitFindNext" type="button" class="find-nav-btn" title="Next match in right PDF">▼</button>
+          </div>
+          <button id="splitSyncBtn" type="button" class="btn btn-sm btn-primary" title="Sync scroll between both files">Sync: ON</button>
+          <button id="splitCloseBtn" type="button" class="btn btn-sm btn-ghost" title="Exit split mode">×</button>
+        </div>
+      </div>
+    </div>
+
+    <main id="workspace" class="workspace">
+      <div id="welcomeView" class="welcome">
+        <div class="welcome-grid">
+          <section class="drop-card" id="dropCard">
+            <div class="hero-badge">All-in-One Document &amp; File Workspace</div>
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 64 64" width="54" height="54">
+                <defs>
+                  <linearGradient id="heroGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#38bdf8"/>
+                    <stop offset="100%" stop-color="#2563eb"/>
+                  </linearGradient>
+                </defs>
+                <rect x="4" y="6" width="56" height="52" rx="14" fill="rgba(59,130,246,0.14)" stroke="url(#heroGrad)" stroke-width="2.5"/>
+                <path d="M18 18h18l10 10v20H18z" fill="#f8fafc"/>
+                <path d="M36 18v10h10z" fill="#cbd5e1"/>
+                <rect x="23" y="33" width="18" height="3" rx="1.5" fill="#facc15"/>
+                <rect x="23" y="39" width="14" height="3" rx="1.5" fill="#64748b"/>
+              </svg>
+            </div>
+            <h1>Read, Annotate &amp; Inspect Every File</h1>
+            <p class="hero-lead">
+              Drop any file anywhere in this window or browse your PC. Seamlessly read documents, edit plain text, highlight in 4 colors, or enter distraction-free Full Screen Book Mode.
+            </p>
+            <div class="hero-cta-row">
+              <button id="btnOpenHero" class="btn btn-primary btn-hero">Open Any File</button>
+              <span class="drop-hint">or drag &amp; drop a file here</span>
+            </div>
+            <div class="shortcut-strip">
+              <span class="shortcut-item"><kbd>Ctrl+O</kbd> Open</span>
+              <span class="shortcut-item"><kbd>Ctrl+F</kbd> Search</span>
+              <span class="shortcut-item"><kbd>Ctrl+S</kbd> Save</span>
+              <span class="shortcut-item"><kbd>F11</kbd> Book Mode</span>
+            </div>
+          </section>
+
+          <aside class="welcome-side">
+            <div class="cap-grid">
+              <div class="cap-card">
+                <div class="cap-title">Documents &amp; Books</div>
+                <div class="cap-desc">PDF (Edit &amp; Highlight), Word (.docx, .rtf, .odt), PowerPoint (.pptx), EPUB</div>
+              </div>
+              <div class="cap-card">
+                <div class="cap-title">Tables &amp; Databases</div>
+                <div class="cap-desc">Excel (.xlsx, .xls, .ods), large CSV/TSV, SQLite (.db, .sqlite)</div>
+              </div>
+              <div class="cap-card">
+                <div class="cap-title">Archives &amp; Assets</div>
+                <div class="cap-desc">ZIP, JAR, APK, GZ with instant browse &amp; Images (PNG, JPG, SVG, WEBP)</div>
+              </div>
+              <div class="cap-card">
+                <div class="cap-title">Code &amp; Binary Inspector</div>
+                <div class="cap-desc">Source code, JSON, Markdown, HTML, Logs, Hex Dump &amp; Extracted Strings</div>
+              </div>
+            </div>
+
+            <div id="recentBox" class="recent-box" style="display:none;">
+              <div class="recent-header">
+                <h3>Recent Files</h3>
+              </div>
+              <div id="recentList" class="recent-list"></div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <div id="splitContainer" class="split-container" style="display:none;">
+        <div id="viewerHost" style="display:none; flex:1; min-width:0; min-height:0; overflow:clip; flex-direction:column;"></div>
+        <div id="splitResizer" class="split-resizer" style="display:none;" title="Drag to resize split panes"></div>
+        <section id="splitPane" class="split-pane" style="display:none;"></section>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span id="statusLeft">Ready — drop any file or press Ctrl+O</span>
+      <span id="statusRight">Omnia — One Reader for Everything</span>
+    </footer>
+  </div>
+
+  <div id="readerHud" class="reader-hud" style="display:none;">
+    <button id="hudZoomOut" class="hud-btn" title="Zoom Out (Ctrl+-)">−</button>
+    <span id="hudZoomLabel" class="hud-zoom-lbl">100%</span>
+    <button id="hudZoomIn" class="hud-btn" title="Zoom In (Ctrl++)">+</button>
+    <button id="hudZoomFit" class="hud-btn" title="Fit Book Page to Screen (Ctrl+0)">Fit Page</button>
+    <button id="btnExitReader" class="hud-btn hud-exit" title="Exit Full Screen Reader Mode (Esc / F11)">Exit (Esc)</button>
+  </div>
+
+  <!-- Floating selection popover (Copy + Highlight colors in Edit Mode) -->
+  <div id="selectionPopup" class="selection-popup" style="display:none;">
+    <button id="popCopyBtn" class="pop-btn pop-copy">Copy</button>
+    <div id="popHlGroup" class="pop-hl-group" style="display:none;">
+      <button class="pop-color" data-hl="yellow" title="Highlight Yellow"></button>
+      <button class="pop-color" data-hl="green" title="Highlight Green"></button>
+      <button class="pop-color" data-hl="red" title="Highlight Red"></button>
+      <button class="pop-color" data-hl="purple" title="Highlight Purple"></button>
+    </div>
+  </div>
+
+  <!-- Unsaved Changes Modal -->
+  <div id="unsavedModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <h3>Unsaved Changes</h3>
+      <p id="unsavedMsg">You have unsaved changes. Do you want to keep (save) or discard them?</p>
+      <div class="modal-actions">
+        <button id="modalKeep" class="btn btn-primary">Keep &amp; Save (Ctrl+S)</button>
+        <button id="modalDiscard" class="btn btn-danger">Discard</button>
+        <button id="modalCancel" class="btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dragOverlay" class="drag-overlay">Drop file to open in Omnia</div>
+  <script type="module" src="/src/main.js"></script>
+  <script type="module" src="/src/ui-groups.js"></script>
+</body>
+</html>

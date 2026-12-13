@@ -1,0 +1,39 @@
+name: Feature or Improvement Idea
+description: Suggest a new feature, UI improvement, or file format support for Omnia
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve **Omnia — One Reader for Everything**! Share your idea below.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like Omnia to do?
+      description: Describe your idea clearly and concisely.
+      placeholder: Example - Add keyboard shortcut to jump directly to a PDF page number.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Why would this be useful?
+      description: Describe the workflow problem or limitation this solves.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area of the app
+      options:
+        - PDF Viewer / Editing
+        - Word / Spreadsheets / Documents
+        - Archives (ZIP / GZ)
+        - Code / Text / Hex / Strings
+        - UI / Tabs / Split View / Themes
+        - Performance / Large Files
+        - Security
+        - Other
+    validations:
+      required: false
