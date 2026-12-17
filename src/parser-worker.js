@@ -7,7 +7,7 @@ self.onmessage = async (event) => {
     if (action === 'zip_or_office') {
       result = await parseZipOrOfficeBytes(payload.bytes, payload.resp);
     } else if (action === 'spreadsheet') {
-      result = parseSpreadsheetBytes(payload.bytes, payload.formatLabel);
+      result = await parseSpreadsheetBytes(payload.bytes, payload.formatLabel);
     } else if (action === 'csv') {
       result = parseCsvText(payload.text, payload.isTsv, payload.maxRows || 5000);
     } else {

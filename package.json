@@ -1,6 +1,6 @@
 {
   "name": "omnia",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "MR NOBODY",
   "description": "Omnia — One Reader for Everything. Fast, offline Rust + Tauri file reader with PDF/file editing, multi-color highlighting, section copying, and hex/binary inspection.",
   "type": "module",
@@ -12,6 +12,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2.4.0",
     "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "dompurify": "^3.5.1",
     "highlight.js": "^11.11.1",
     "jszip": "^3.10.1",
@@ -20,6 +21,8 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "sql.js": "^1.12.0",
+    "tesseract.js": "^7.0.0",
+    "three": "^0.187.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

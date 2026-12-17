@@ -70,6 +70,8 @@ pub struct FileMeta {
     pub chunk_offset: u64,
     pub archive_parent: Option<String>,
     pub archive_entry: Option<String>,
+    pub encrypted: bool,
+    pub encryption_kind: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -143,6 +145,14 @@ pub fn detect_magic(buf: &[u8]) -> Option<MagicInfo> {
         });
     }
 
+    if buf.len() >= 12 && &buf[0..4] == b"RIFF" && &buf[8..12] == b"WAVE" {
+        return Some(MagicInfo {
+            kind: "audio".into(),
+            label: "WAV Audio".into(),
+            mime: "audio/wav".into(),
+        });
+    }
+
     if buf.len() >= 12 && &buf[4..8] == b"ftyp" {
         let brand = &buf[8..12];
         if brand == b"avif" || brand == b"avis" {
@@ -152,6 +162,18 @@ pub fn detect_magic(buf: &[u8]) -> Option<MagicInfo> {
                 mime: "image/avif".into(),
             });
         }
+        if brand == b"M4A " || brand == b"M4B " {
+            return Some(MagicInfo {
+                kind: "audio".into(),
+                label: "M4A Audio".into(),
+                mime: "audio/mp4".into(),
+            });
+        }
+        return Some(MagicInfo {
+            kind: "video".into(),
+            label: "MP4 / QuickTime Video".into(),
+            mime: "video/mp4".into(),
+        });
     }
 
     let sigs: &[(&[u8], &str, &str, &str)] = &[
@@ -161,14 +183,25 @@ pub fn detect_magic(buf: &[u8]) -> Option<MagicInfo> {
         (b"GIF8", "image", "GIF Image", "image/gif"),
         (b"BM", "image", "BMP Image", "image/bmp"),
         (&[0x00, 0x00, 0x01, 0x00], "image", "Windows Icon (ICO)", "image/x-icon"),
+        (b"fLaC", "audio", "FLAC Lossless Audio", "audio/flac"),
+        (b"ID3", "audio", "MP3 Audio", "audio/mpeg"),
+        (&[0xFF, 0xFB], "audio", "MP3 Audio", "audio/mpeg"),
+        (b"OggS", "audio", "Ogg Audio / Media", "audio/ogg"),
+        (&[0x1A, 0x45, 0xDF, 0xA3], "video", "Matroska / WebM Video", "video/webm"),
+        (b"OTTO", "font", "OpenType Font (.otf)", "font/otf"),
+        (b"wOFF", "font", "WOFF Font", "font/woff"),
+        (b"wOF2", "font", "WOFF2 Font", "font/woff2"),
+        (&[0x00, 0x01, 0x00, 0x00], "font", "TrueType Font (.ttf)", "font/ttf"),
+        (b"glTF", "model3d", "Binary glTF 3D Model (.glb)", "model/gltf-binary"),
         (&[0x49, 0x49, 0x2A, 0x00], "binary", "TIFF Image (LE)", "image/tiff"),
         (&[0x4D, 0x4D, 0x00, 0x2A], "binary", "TIFF Image (BE)", "image/tiff"),
         (b"SQLite format 3\0", "sqlite", "SQLite 3 Database", "application/x-sqlite3"),
+        (b"PAR1", "parquet", "Apache Parquet Columnar File", "application/vnd.apache.parquet"),
         (&[0x50, 0x4B, 0x03, 0x04], "zip", "ZIP / OpenXML Archive", "application/zip"),
         (&[0x50, 0x4B, 0x05, 0x06], "zip", "Empty ZIP Archive", "application/zip"),
         (&[0x1F, 0x8B, 0x08], "gzip", "GZIP Compressed Data", "application/gzip"),
-        (&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C], "binary", "7-Zip Archive", "application/x-7z-compressed"),
-        (&[0x52, 0x61, 0x72, 0x21, 0x1A, 0x07], "binary", "RAR Archive", "application/vnd.rar"),
+        (&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C], "7z", "7-Zip Archive", "application/x-7z-compressed"),
+        (&[0x52, 0x61, 0x72, 0x21, 0x1A, 0x07], "rar", "RAR Archive", "application/vnd.rar"),
         (&[0x4D, 0x5A], "binary", "Windows Executable / DLL (PE)", "application/vnd.microsoft.portable-executable"),
         (&[0x7F, 0x45, 0x4C, 0x46], "binary", "Linux/UNIX ELF Binary", "application/x-elf"),
         (b"{\\rtf", "rtf", "Rich Text Format (RTF)", "application/rtf"),
@@ -378,16 +411,467 @@ fn is_known_text_name(base_lower: &str) -> bool {
 }
 
 fn is_image_ext(ext: &str) -> bool {
-    matches!(ext, ".png" | ".jpg" | ".jpeg" | ".gif" | ".webp" | ".bmp" | ".ico" | ".svg" | ".avif")
+    matches!(ext, ".png" | ".jpg" | ".jpeg" | ".gif" | ".webp" | ".bmp" | ".ico" | ".avif")
+}
+fn is_svg_ext(ext: &str) -> bool {
+    ext == ".svg"
+}
+fn is_video_ext(ext: &str) -> bool {
+    matches!(ext, ".mp4" | ".m4v" | ".mkv" | ".webm" | ".mov")
+}
+fn is_audio_ext(ext: &str) -> bool {
+    matches!(ext, ".mp3" | ".flac" | ".wav" | ".ogg" | ".oga" | ".aac" | ".m4a" | ".opus")
+}
+fn is_font_ext(ext: &str) -> bool {
+    matches!(ext, ".ttf" | ".otf" | ".woff" | ".woff2")
+}
+fn is_model3d_ext(ext: &str) -> bool {
+    matches!(ext, ".obj" | ".stl" | ".gltf" | ".glb")
+}
+fn is_email_ext(ext: &str) -> bool {
+    matches!(ext, ".eml" | ".mbox")
 }
 fn is_spreadsheet_ext(ext: &str) -> bool {
     matches!(ext, ".xlsx" | ".xls" | ".xlsm" | ".xlsb" | ".ods" | ".csv" | ".tsv")
 }
 fn is_pure_archive_ext(ext: &str) -> bool {
-    matches!(ext, ".zip" | ".jar" | ".apk" | ".nupkg" | ".whl" | ".xpi" | ".war" | ".ear")
+    matches!(ext, ".zip" | ".cbz" | ".jar" | ".apk" | ".nupkg" | ".whl" | ".xpi" | ".war" | ".ear")
+}
+fn is_comic_archive_ext(ext: &str) -> bool {
+    ext == ".cbz" || ext == ".cbr"
+}
+fn is_external_archive_ext(ext: &str) -> bool {
+    matches!(ext, ".7z" | ".rar" | ".cbr")
+}
+fn validate_archive_entry_name(entry_name: &str) -> Result<(), String> {
+    if entry_name.is_empty()
+        || entry_name.chars().any(|c| c < ' ')
+        || entry_name.contains('\\')
+        || entry_name.starts_with('/')
+    {
+        return Err("Invalid or unsafe archive entry path.".into());
+    }
+    if Path::new(entry_name).components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    }) {
+        return Err("Blocked archive entry containing directory traversal or absolute root.".into());
+    }
+    Ok(())
 }
 fn is_office_container_ext(ext: &str) -> bool {
     matches!(ext, ".docx" | ".pptx" | ".odt" | ".odp" | ".epub")
+}
+
+fn parse_7z_slt_entries(stdout: &str) -> (Vec<ArchiveEntryInfo>, bool) {
+    let mut entries = Vec::new();
+    let mut cur_path: Option<String> = None;
+    let mut cur_size = 0u64;
+    let mut cur_packed = 0u64;
+    let mut cur_dir = false;
+    let mut any_encrypted = false;
+    let flush = |entries: &mut Vec<ArchiveEntryInfo>,
+                 cur_path: &mut Option<String>,
+                 cur_size: &mut u64,
+                 cur_packed: &mut u64,
+                 cur_dir: &mut bool| {
+        if let Some(p) = cur_path.take() {
+            if entries.len() < MAX_ZIP_ENTRIES {
+                let norm = p.replace('\\', "/");
+                let name = Path::new(norm.trim_end_matches('/'))
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| norm.clone());
+                entries.push(ArchiveEntryInfo {
+                    path: norm,
+                    name,
+                    dir: *cur_dir,
+                    uncompressed_size: *cur_size,
+                    compressed_size: *cur_packed,
+                });
+            }
+        }
+        *cur_size = 0;
+        *cur_packed = 0;
+        *cur_dir = false;
+    };
+
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            flush(&mut entries, &mut cur_path, &mut cur_size, &mut cur_packed, &mut cur_dir);
+            continue;
+        }
+        if let Some(v) = trimmed.strip_prefix("Path = ") {
+            flush(&mut entries, &mut cur_path, &mut cur_size, &mut cur_packed, &mut cur_dir);
+            cur_path = Some(v.to_string());
+        } else if let Some(v) = trimmed.strip_prefix("Size = ") {
+            cur_size = v.parse::<u64>().unwrap_or(0);
+        } else if let Some(v) = trimmed.strip_prefix("Packed Size = ") {
+            cur_packed = v.parse::<u64>().unwrap_or(0);
+        } else if let Some(v) = trimmed.strip_prefix("Folder = ") {
+            cur_dir = v == "+";
+        } else if let Some(v) = trimmed.strip_prefix("Encrypted = ") {
+            if v == "+" {
+                any_encrypted = true;
+            }
+        } else if let Some(v) = trimmed.strip_prefix("Attributes = ") {
+            if v.starts_with('D') {
+                cur_dir = true;
+            }
+        }
+    }
+    flush(&mut entries, &mut cur_path, &mut cur_size, &mut cur_packed, &mut cur_dir);
+    entries.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.path.cmp(&b.path)));
+    (entries, any_encrypted)
+}
+
+fn is_7z_archive(path: &Path) -> bool {
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("7z"))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if let Ok(mut f) = File::open(path) {
+        let mut sig = [0u8; 6];
+        if f.read_exact(&mut sig).is_ok() {
+            return sig == [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
+        }
+    }
+    false
+}
+
+fn list_7z_entries_native(archive_path: &Path, password: Option<&str>) -> Result<(Vec<ArchiveEntryInfo>, bool), String> {
+    let pw = match password {
+        Some(p) => sevenz_rust::Password::from(p),
+        None => sevenz_rust::Password::empty(),
+    };
+    let reader = match sevenz_rust::SevenZReader::open(archive_path, pw) {
+        Ok(r) => r,
+        Err(sevenz_rust::Error::PasswordRequired) | Err(sevenz_rust::Error::MaybeBadPassword(_)) => {
+            if password.is_none() {
+                return Ok((Vec::new(), true));
+            }
+            return Err("Incorrect 7-Zip archive password.".into());
+        }
+        Err(e) => return Err(format!("Unable to open 7-Zip archive: {}", e)),
+    };
+
+    let any_enc = reader
+        .archive()
+        .folders
+        .iter()
+        .any(|f| f.coders.iter().any(|c| c.decompression_method_id() == [0x06, 0xF1, 0x07, 0x01]));
+
+    let mut entries = Vec::with_capacity(reader.archive().files.len().min(MAX_ZIP_ENTRIES));
+    for f in reader.archive().files.iter().take(MAX_ZIP_ENTRIES) {
+        let norm = f.name().replace('\\', "/");
+        let dir = f.is_directory();
+        let name = Path::new(norm.trim_end_matches('/'))
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| norm.clone());
+        entries.push(ArchiveEntryInfo {
+            path: norm,
+            name,
+            dir,
+            uncompressed_size: f.size,
+            compressed_size: f.compressed_size,
+        });
+    }
+    entries.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.path.cmp(&b.path)));
+    Ok((entries, any_enc))
+}
+
+fn read_7z_entry_native(archive_path: &Path, entry_path: &str, password: Option<&str>) -> Result<Vec<u8>, String> {
+    validate_archive_entry_name(entry_path)?;
+    let pw = match password {
+        Some(p) => sevenz_rust::Password::from(p),
+        None => sevenz_rust::Password::empty(),
+    };
+    let mut reader = match sevenz_rust::SevenZReader::open(archive_path, pw) {
+        Ok(r) => r,
+        Err(sevenz_rust::Error::PasswordRequired) | Err(sevenz_rust::Error::MaybeBadPassword(_)) => {
+            return Err("Incorrect or missing 7-Zip archive password.".into());
+        }
+        Err(e) => return Err(format!("Unable to open 7-Zip archive: {}", e)),
+    };
+
+    let mut found: Option<Vec<u8>> = None;
+    let mut skipped_bytes: u64 = 0;
+    let target_norm = entry_path.replace('\\', "/");
+
+    let res = reader.for_each_entries(|entry, r| {
+        let norm = entry.name().replace('\\', "/");
+        if norm == target_norm {
+            if entry.is_directory() {
+                return Ok(false);
+            }
+            if entry.size > MAX_DECOMPRESS_BYTES {
+                return Err(sevenz_rust::Error::other("Archive entry exceeds safety limit"));
+            }
+            let data = read_bounded(r, MAX_DECOMPRESS_BYTES)
+                .map_err(|msg| sevenz_rust::Error::other(msg))?;
+            found = Some(data);
+            return Ok(false);
+        }
+        if entry.has_stream && entry.size > 0 {
+            if skipped_bytes.saturating_add(entry.size) > MAX_CONTAINER_BYTES {
+                return Err(sevenz_rust::Error::other("Solid 7-Zip stream exceeds safety skip limit"));
+            }
+            let copied = std::io::copy(&mut r.take(MAX_DECOMPRESS_BYTES + 1), &mut std::io::sink())
+                .map_err(sevenz_rust::Error::io)?;
+            skipped_bytes = skipped_bytes.saturating_add(copied);
+        }
+        Ok(true)
+    });
+
+    match res {
+        Ok(()) => found.ok_or_else(|| format!("Entry '{}' not found in 7-Zip archive.", entry_path)),
+        Err(sevenz_rust::Error::PasswordRequired) | Err(sevenz_rust::Error::MaybeBadPassword(_)) => {
+            Err("Incorrect 7-Zip archive password.".into())
+        }
+        Err(sevenz_rust::Error::ChecksumVerificationFailed) if password.is_some() => {
+            Err("Incorrect 7-Zip archive password.".into())
+        }
+        Err(e) => Err(format!("Failed to extract 7-Zip entry: {}", e)),
+    }
+}
+
+fn list_external_archive_entries(archive_path: &Path) -> Result<(Vec<ArchiveEntryInfo>, bool), String> {
+    use std::process::Command;
+
+    if is_7z_archive(archive_path) {
+        return list_7z_entries_native(archive_path, None);
+    }
+
+    // Try lsar -j first for RAR/CBR archives
+    if let Ok(out) = Command::new("lsar")
+        .args(["-j", "-p", "", "--"])
+        .arg(archive_path)
+        .output()
+    {
+        if out.status.success() {
+            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                if let Some(arr) = val.get("lsarContents").and_then(|v| v.as_array()) {
+                    let mut entries = Vec::with_capacity(arr.len().min(MAX_ZIP_ENTRIES));
+                    let mut any_enc = false;
+                    for item in arr.iter().take(MAX_ZIP_ENTRIES) {
+                        if item.get("XADIsEncrypted").and_then(|v| v.as_i64()).unwrap_or(0) != 0
+                            || item.get("XADIsEncrypted").and_then(|v| v.as_bool()).unwrap_or(false)
+                        {
+                            any_enc = true;
+                        }
+                        if let Some(p) = item.get("XADFileName").and_then(|v| v.as_str()) {
+                            let norm = p.replace('\\', "/");
+                            let dir = item.get("XADIsDirectory").and_then(|v| v.as_bool()).unwrap_or(false)
+                                || norm.ends_with('/');
+                            let name = Path::new(norm.trim_end_matches('/'))
+                                .file_name()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| norm.clone());
+                            entries.push(ArchiveEntryInfo {
+                                path: norm,
+                                name,
+                                dir,
+                                uncompressed_size: item.get("XADFileSize").and_then(|v| v.as_u64()).unwrap_or(0),
+                                compressed_size: item.get("XADCompressedSize").and_then(|v| v.as_u64()).unwrap_or(0),
+                            });
+                        }
+                    }
+                    entries.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.path.cmp(&b.path)));
+                    return Ok((entries, any_enc));
+                }
+            }
+        }
+    }
+
+    // Try 7z / 7zz / 7za -slt
+    for bin in ["7z", "7zz", "7za"] {
+        if let Ok(out) = Command::new(bin)
+            .args(["l", "-slt", "-ba", "-p-", "--"])
+            .arg(archive_path)
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                return Ok(parse_7z_slt_entries(&text));
+            }
+            let combined = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            if combined.to_lowercase().contains("password") || combined.to_lowercase().contains("encrypted") {
+                return Ok((Vec::new(), true));
+            }
+        }
+    }
+
+    Err("To inspect .7z / .rar / .cbr archives, install 7-Zip (7z) or The Unarchiver (lsar/unar) on your system.".into())
+}
+
+pub fn list_archive_entries_with_password(file_path: &str, password: &str) -> Result<Vec<ArchiveEntryInfo>, String> {
+    use std::process::Command;
+    let archive_path = Path::new(file_path);
+    if is_7z_archive(archive_path) {
+        let (entries, _) = list_7z_entries_native(archive_path, Some(password))?;
+        return Ok(entries);
+    }
+    if let Ok(f) = File::open(archive_path) {
+        if let Ok(archive) = ZipArchive::new(f) {
+            let (entries, _) = list_zip_entries_with_enc(archive);
+            return Ok(entries);
+        }
+    }
+    if let Ok(out) = Command::new("lsar")
+        .args(["-j", "-p", password, "--"])
+        .arg(archive_path)
+        .output()
+    {
+        if out.status.success() {
+            if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                if let Some(arr) = val.get("lsarContents").and_then(|v| v.as_array()) {
+                    let mut entries = Vec::with_capacity(arr.len().min(MAX_ZIP_ENTRIES));
+                    for item in arr.iter().take(MAX_ZIP_ENTRIES) {
+                        if let Some(p) = item.get("XADFileName").and_then(|v| v.as_str()) {
+                            let norm = p.replace('\\', "/");
+                            let dir = item.get("XADIsDirectory").and_then(|v| v.as_bool()).unwrap_or(false)
+                                || norm.ends_with('/');
+                            let name = Path::new(norm.trim_end_matches('/'))
+                                .file_name()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| norm.clone());
+                            entries.push(ArchiveEntryInfo {
+                                path: norm,
+                                name,
+                                dir,
+                                uncompressed_size: item.get("XADFileSize").and_then(|v| v.as_u64()).unwrap_or(0),
+                                compressed_size: item.get("XADCompressedSize").and_then(|v| v.as_u64()).unwrap_or(0),
+                            });
+                        }
+                    }
+                    entries.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.path.cmp(&b.path)));
+                    return Ok(entries);
+                }
+            }
+        }
+    }
+    let pw_flag = format!("-p{}", password);
+    for bin in ["7z", "7zz", "7za"] {
+        if let Ok(out) = Command::new(bin)
+            .args(["l", "-slt", "-ba", &pw_flag, "--"])
+            .arg(archive_path)
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let (entries, _) = parse_7z_slt_entries(&text);
+                return Ok(entries);
+            }
+        }
+    }
+    Err("Incorrect password or unsupported encrypted archive.".into())
+}
+
+fn read_external_archive_entry_pw(archive_path: &Path, entry_path: &str, password: Option<&str>) -> Result<Vec<u8>, String> {
+    use std::process::{Command, Stdio};
+    validate_archive_entry_name(entry_path)?;
+    if is_7z_archive(archive_path) {
+        return read_7z_entry_native(archive_path, entry_path, password);
+    }
+    let entry_alt = entry_path.replace('/', "\\");
+
+    let run_stdout = |mut cmd: Command| -> Option<Result<Vec<u8>, String>> {
+        let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        let stdout = child.stdout.take()?;
+        let res = read_bounded(stdout, MAX_DECOMPRESS_BYTES);
+        let status = child.wait().ok()?;
+        if status.success() {
+            Some(res)
+        } else {
+            None
+        }
+    };
+
+    let pw_flag_7z = match password {
+        Some(pw) => format!("-p{}", pw),
+        None => "-p-".to_string(),
+    };
+    for bin in ["7z", "7zz", "7za"] {
+        for candidate in [entry_path, entry_alt.as_str()] {
+            let mut cmd = Command::new(bin);
+            cmd.args(["x", "-so", &pw_flag_7z, "--"]).arg(archive_path).arg(candidate);
+            if let Some(res) = run_stdout(cmd) {
+                return res;
+            }
+        }
+    }
+
+    let pw_val = password.unwrap_or("");
+    for candidate in [entry_path, entry_alt.as_str()] {
+        let mut cmd = Command::new("unar");
+        cmd.args(["-o", "-", "-p", pw_val, "-q", "--"]).arg(archive_path).arg(candidate);
+        if let Some(res) = run_stdout(cmd) {
+            return res;
+        }
+    }
+
+    for candidate in [entry_path, entry_alt.as_str()] {
+        let mut cmd = Command::new("unrar");
+        cmd.args(["p", "-inul", &pw_flag_7z, "--"]).arg(archive_path).arg(candidate);
+        if let Some(res) = run_stdout(cmd) {
+            return res;
+        }
+    }
+
+    if password.is_some() {
+        Err("Incorrect password or unsupported encryption for this archive entry.".into())
+    } else {
+        Err(format!("Failed to extract '{}' from archive (may be encrypted or require 7z/unar/unrar).", entry_path))
+    }
+}
+
+fn read_external_archive_entry(archive_path: &Path, entry_path: &str) -> Result<Vec<u8>, String> {
+    read_external_archive_entry_pw(archive_path, entry_path, None)
+}
+
+pub fn read_archive_entry_with_password_bytes(
+    file_path: &str,
+    entry_path: &str,
+    password: &str,
+) -> Result<Vec<u8>, String> {
+    validate_archive_entry_name(entry_path)?;
+    let path_obj = Path::new(file_path);
+    let file = File::open(path_obj).map_err(|e| e.to_string())?;
+    if let Ok(mut archive) = ZipArchive::new(file) {
+        match archive.by_name_decrypt(entry_path, password.as_bytes()) {
+            Ok(entry) => {
+                if entry.size() > MAX_DECOMPRESS_BYTES {
+                    return Err("Archive entry exceeds safety limit".into());
+                }
+                return read_bounded(entry, MAX_DECOMPRESS_BYTES);
+            }
+            Err(zip::result::ZipError::InvalidPassword) => {
+                return Err("Incorrect archive password.".into());
+            }
+            Err(_) => {
+                // Fallback for WinZip AES ZIPs via 7z/unar when installed
+                if let Ok(bytes) = read_external_archive_entry_pw(path_obj, entry_path, Some(password)) {
+                    return Ok(bytes);
+                }
+                return Err("Incorrect password or unsupported ZIP encryption method (AES ZIP requires 7z/unar).".into());
+            }
+        }
+    }
+    read_external_archive_entry_pw(path_obj, entry_path, Some(password))
 }
 
 fn inspect_buffer(
@@ -412,7 +896,7 @@ fn inspect_buffer(
     let base_lower = file_name.to_lowercase();
     let magic = detect_magic(buf);
 
-    let meta = FileMeta {
+    let mut meta = FileMeta {
         name: file_name.clone(),
         path: file_path.clone(),
         extension: if ext.is_empty() { "(none)".into() } else { ext.clone() },
@@ -428,6 +912,8 @@ fn inspect_buffer(
         chunk_offset: 0,
         archive_parent: archive_parent.clone(),
         archive_entry: archive_entry.clone(),
+        encrypted: false,
+        encryption_kind: None,
     };
 
     if mode == "hex" {
@@ -538,8 +1024,98 @@ fn inspect_buffer(
         });
     }
 
-    // Images (audio & video removed per user request)
+    // SVG (strictly sandboxed in frontend)
     let magic_kind = magic.as_ref().map(|m| m.kind.as_str());
+    if is_svg_ext(&ext) {
+        let (text, enc_used) = decode_buffer(buf, encoding);
+        return Ok(FileResponse {
+            meta,
+            kind: "svg".into(),
+            format_label: "Scalable Vector Graphics (.svg)".into(),
+            detected_encoding: Some(enc_used),
+            text: Some(text),
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+
+    // Video / Audio
+    if is_video_ext(&ext) || magic_kind == Some("video") {
+        if total_size > MAX_CONTAINER_BYTES {
+            return Err(format!("Video exceeds {} MB browser memory limit.", MAX_CONTAINER_BYTES / (1024 * 1024)));
+        }
+        return Ok(FileResponse {
+            meta,
+            kind: "video".into(),
+            format_label: magic.map(|m| m.label).unwrap_or_else(|| format!("Video ({})", ext.trim_start_matches('.').to_uppercase())),
+            detected_encoding: None,
+            text: None,
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+    if is_audio_ext(&ext) || magic_kind == Some("audio") {
+        if total_size > MAX_CONTAINER_BYTES {
+            return Err(format!("Audio exceeds {} MB browser memory limit.", MAX_CONTAINER_BYTES / (1024 * 1024)));
+        }
+        return Ok(FileResponse {
+            meta,
+            kind: "audio".into(),
+            format_label: magic.map(|m| m.label).unwrap_or_else(|| format!("Audio ({})", ext.trim_start_matches('.').to_uppercase())),
+            detected_encoding: None,
+            text: None,
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+
+    // Fonts (.ttf, .otf, .woff, .woff2)
+    if is_font_ext(&ext) || magic_kind == Some("font") {
+        return Ok(FileResponse {
+            meta,
+            kind: "font".into(),
+            format_label: magic.map(|m| m.label).unwrap_or_else(|| format!("Font ({})", ext.trim_start_matches('.').to_uppercase())),
+            detected_encoding: None,
+            text: None,
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+
+    // 3D / CAD Models (.obj, .stl, .gltf, .glb)
+    if is_model3d_ext(&ext) || magic_kind == Some("model3d") {
+        return Ok(FileResponse {
+            meta,
+            kind: "model3d".into(),
+            format_label: magic.map(|m| m.label).unwrap_or_else(|| format!("3D Model ({})", ext.trim_start_matches('.').to_uppercase())),
+            detected_encoding: None,
+            text: None,
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+
+    // Email & Chat Exports (.eml, .mbox)
+    if is_email_ext(&ext) {
+        let (text, enc_used) = decode_buffer(buf, encoding);
+        return Ok(FileResponse {
+            meta,
+            kind: "email".into(),
+            format_label: if ext == ".mbox" { "Mailbox Export (.mbox)".into() } else { "Email Message (.eml)".into() },
+            detected_encoding: Some(enc_used),
+            text: Some(text),
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+
+    // Images
     if is_image_ext(&ext) || magic_kind == Some("image") {
         return Ok(FileResponse {
             meta,
@@ -562,6 +1138,20 @@ fn inspect_buffer(
             meta,
             kind: "sqlite".into(),
             format_label: "SQLite Database".into(),
+            detected_encoding: None,
+            text: None,
+            entries: None,
+            strings: None,
+            strings_truncated: false,
+        });
+    }
+
+    // Apache Parquet
+    if magic_kind == Some("parquet") || ext == ".parquet" {
+        return Ok(FileResponse {
+            meta,
+            kind: "parquet".into(),
+            format_label: "Apache Parquet Table".into(),
             detected_encoding: None,
             text: None,
             entries: None,
@@ -603,12 +1193,16 @@ fn inspect_buffer(
     // ZIP / OpenXML / EPUB — read central directory directly on disk via File::seek (handles multi-GB ZIPs!)
     if magic_kind == Some("zip") || is_pure_archive_ext(&ext) || is_office_container_ext(&ext) {
         let archive_res = if let Some(p) = disk_file_for_zip {
-            File::open(p).ok().and_then(|f| ZipArchive::new(f).ok().map(|a| list_zip_entries(a)))
+            File::open(p).ok().and_then(|f| ZipArchive::new(f).ok().map(|a| list_zip_entries_with_enc(a)))
         } else {
-            ZipArchive::new(std::io::Cursor::new(buf)).ok().map(|a| list_zip_entries(a))
+            ZipArchive::new(std::io::Cursor::new(buf)).ok().map(|a| list_zip_entries_with_enc(a))
         };
 
-        if let Some(entries) = archive_res {
+        if let Some((entries, zip_enc)) = archive_res {
+            if zip_enc {
+                meta.encrypted = true;
+                meta.encryption_kind = Some("zip".into());
+            }
             let is_office_doc = is_office_container_ext(&ext)
                 || entries.iter().any(|e| {
                     e.path == "word/document.xml"
@@ -637,11 +1231,61 @@ fn inspect_buffer(
                 });
             }
 
-            // Pure ZIP / JAR / APK / WHL: Rust already listed entries directly from disk!
+            // Pure ZIP / CBZ / JAR / APK / WHL: Rust already listed entries directly from disk!
+            if is_comic_archive_ext(&ext) && mode == "auto" {
+                return Ok(FileResponse {
+                    meta,
+                    kind: "comic".into(),
+                    format_label: "Comic Book Archive (.cbz)".into(),
+                    detected_encoding: None,
+                    text: None,
+                    entries: Some(entries),
+                    strings: None,
+                    strings_truncated: false,
+                });
+            }
+
             return Ok(FileResponse {
                 meta,
                 kind: "archive".into(),
                 format_label: format!("Archive ({})", if ext.is_empty() { "ZIP".into() } else { ext.trim_start_matches('.').to_uppercase() }),
+                detected_encoding: None,
+                text: None,
+                entries: Some(entries),
+                strings: None,
+                strings_truncated: false,
+            });
+        }
+    }
+
+    // 7-Zip / RAR / CBR Archives (via safe external CLI tools when available)
+    if magic_kind == Some("7z") || magic_kind == Some("rar") || is_external_archive_ext(&ext) {
+        if let Some(p) = disk_file_for_zip {
+            let (entries, ext_enc) = list_external_archive_entries(p)?;
+            if ext_enc {
+                meta.encrypted = true;
+                meta.encryption_kind = Some(if magic_kind == Some("7z") || ext == ".7z" { "7z" } else { "rar" }.into());
+            }
+            if is_comic_archive_ext(&ext) && mode == "auto" {
+                return Ok(FileResponse {
+                    meta,
+                    kind: "comic".into(),
+                    format_label: "Comic Book Archive (.cbr)".into(),
+                    detected_encoding: None,
+                    text: None,
+                    entries: Some(entries),
+                    strings: None,
+                    strings_truncated: false,
+                });
+            }
+            return Ok(FileResponse {
+                meta,
+                kind: "archive".into(),
+                format_label: if magic_kind == Some("7z") || ext == ".7z" {
+                    "Archive (7-Zip)".into()
+                } else {
+                    "Archive (RAR)".into()
+                },
                 detected_encoding: None,
                 text: None,
                 entries: Some(entries),
@@ -666,8 +1310,36 @@ fn inspect_buffer(
         });
     }
 
-    // Legacy OLE2 (.doc / .xls / .ppt)
+    // Legacy OLE2 (.doc / .xls / .ppt) or Encrypted OOXML (.docx / .xlsx / .pptx) or Outlook (.msg)
     if magic_kind == Some("ole2") {
+        if let Some(p) = disk_file_for_zip {
+            if crate::media_msg_engine::is_ole2_encrypted_ooxml(p) {
+                meta.encrypted = true;
+                meta.encryption_kind = Some("ooxml".into());
+                return Ok(FileResponse {
+                    meta,
+                    kind: "encrypted-ooxml".into(),
+                    format_label: format!("Encrypted Office Document ({})", ext.trim_start_matches('.').to_uppercase()),
+                    detected_encoding: None,
+                    text: None,
+                    entries: None,
+                    strings: None,
+                    strings_truncated: false,
+                });
+            }
+            if ext == ".msg" || crate::media_msg_engine::is_ole2_outlook_msg(p) {
+                return Ok(FileResponse {
+                    meta,
+                    kind: "msg".into(),
+                    format_label: "Outlook Email Message (.msg)".into(),
+                    detected_encoding: None,
+                    text: None,
+                    entries: None,
+                    strings: None,
+                    strings_truncated: false,
+                });
+            }
+        }
         if ext == ".xls" && total_size <= MAX_CONTAINER_BYTES {
             return Ok(FileResponse {
                 meta,
@@ -741,27 +1413,62 @@ fn inspect_buffer(
     })
 }
 
-fn list_zip_entries<R: Read + Seek>(mut archive: ZipArchive<R>) -> Vec<ArchiveEntryInfo> {
+fn list_zip_entries_with_enc<R: Read + Seek>(mut archive: ZipArchive<R>) -> (Vec<ArchiveEntryInfo>, bool) {
     let count = archive.len().min(MAX_ZIP_ENTRIES);
     let mut entries = Vec::with_capacity(count);
+    let mut any_encrypted = false;
     for i in 0..count {
-        if let Ok(f) = archive.by_index(i) {
-            let p = f.name().to_string();
-            let name = Path::new(p.trim_end_matches('/'))
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| p.clone());
-            entries.push(ArchiveEntryInfo {
-                dir: f.is_dir(),
-                path: p,
-                name,
-                uncompressed_size: f.size(),
-                compressed_size: f.compressed_size(),
-            });
+        match archive.by_index(i) {
+            Ok(f) => {
+                if f.encrypted() {
+                    any_encrypted = true;
+                }
+                let p = f.name().to_string();
+                let name = Path::new(p.trim_end_matches('/'))
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| p.clone());
+                entries.push(ArchiveEntryInfo {
+                    dir: f.is_dir(),
+                    path: p,
+                    name,
+                    uncompressed_size: f.size(),
+                    compressed_size: f.compressed_size(),
+                });
+            }
+            Err(zip::result::ZipError::UnsupportedArchive(msg)) if msg.to_lowercase().contains("password") || msg.to_lowercase().contains("encrypt") => {
+                any_encrypted = true;
+            }
+            Err(_) => {}
         }
     }
     entries.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.path.cmp(&b.path)));
-    entries
+    (entries, any_encrypted)
+}
+
+pub fn inspect_inline_bytes_request(
+    file_name: String,
+    bytes: &[u8],
+    mode: Option<&str>,
+    encoding: Option<&str>,
+) -> Result<FileResponse, String> {
+    let m = mode.unwrap_or("auto");
+    let e = encoding.unwrap_or("auto");
+    inspect_buffer(
+        bytes,
+        format!("inline://{}", file_name),
+        file_name,
+        bytes.len() as u64,
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+        m,
+        e,
+        None,
+    )
 }
 
 pub fn read_file_request(req: ReadRequest) -> Result<FileResponse, String> {
@@ -777,49 +1484,64 @@ pub fn read_file_request(req: ReadRequest) -> Result<FileResponse, String> {
     let created = format_system_time(metadata.created());
 
     if let Some(entry_path) = req.archive_entry {
-        let file = File::open(path_obj).map_err(|e| e.to_string())?;
-        let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-        let entry = archive.by_name(&entry_path).map_err(|e| e.to_string())?;
-        let entry_size = entry.size();
-        if entry_size > MAX_DECOMPRESS_BYTES {
-            return Err(format!("Archive entry exceeds {} MB safety limit", MAX_DECOMPRESS_BYTES / (1024 * 1024)));
-        }
+        validate_archive_entry_name(&entry_path)?;
+        let (buf, entry_size, partial, sample_len) = {
+            let file = File::open(path_obj).map_err(|e| e.to_string())?;
+            if let Ok(mut archive) = ZipArchive::new(file) {
+                let entry = archive.by_name(&entry_path).map_err(|e| e.to_string())?;
+                let entry_size = entry.size();
+                if entry_size > MAX_DECOMPRESS_BYTES {
+                    return Err(format!("Archive entry exceeds {} MB safety limit", MAX_DECOMPRESS_BYTES / (1024 * 1024)));
+                }
+                let entry_name = Path::new(&entry_path)
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| entry_path.clone());
+                let entry_ext = Path::new(&entry_name)
+                    .extension()
+                    .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
+                    .unwrap_or_default();
+
+                let is_binary_container = entry_ext == ".pdf"
+                    || is_image_ext(&entry_ext)
+                    || entry_ext == ".sqlite"
+                    || entry_ext == ".sqlite3"
+                    || entry_ext == ".db"
+                    || entry_ext == ".parquet"
+                    || is_pure_archive_ext(&entry_ext)
+                    || is_external_archive_ext(&entry_ext)
+                    || is_office_container_ext(&entry_ext)
+                    || (is_spreadsheet_ext(&entry_ext) && entry_ext != ".csv" && entry_ext != ".tsv")
+                    || entry_ext == ".gz";
+
+                let fast_chunk_only = mode == "hex"
+                    || mode == "info"
+                    || mode == "strings"
+                    || (entry_size > TEXT_CHUNK_BYTES as u64 && (mode == "text" || !is_binary_container));
+
+                if mode == "hex" || mode == "info" {
+                    let probe_cap = (HEADER_PROBE_BYTES as u64).min(entry_size);
+                    let b = read_bounded(entry.take(probe_cap), HEADER_PROBE_BYTES as u64)?;
+                    (b, entry_size, false, None)
+                } else if fast_chunk_only && entry_size > TEXT_CHUNK_BYTES as u64 {
+                    let b = read_bounded(entry.take(TEXT_CHUNK_BYTES as u64), TEXT_CHUNK_BYTES as u64)?;
+                    let n = b.len();
+                    (b, entry_size, true, Some(n))
+                } else {
+                    let b = read_bounded(entry, MAX_DECOMPRESS_BYTES)?;
+                    (b, entry_size, false, None)
+                }
+            } else {
+                let b = read_external_archive_entry(path_obj, &entry_path)?;
+                let sz = b.len() as u64;
+                (b, sz, false, None)
+            }
+        };
+
         let entry_name = Path::new(&entry_path)
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| entry_path.clone());
-        let entry_ext = Path::new(&entry_name)
-            .extension()
-            .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
-            .unwrap_or_default();
-
-        let is_binary_container = entry_ext == ".pdf"
-            || is_image_ext(&entry_ext)
-            || entry_ext == ".sqlite"
-            || entry_ext == ".sqlite3"
-            || entry_ext == ".db"
-            || is_pure_archive_ext(&entry_ext)
-            || is_office_container_ext(&entry_ext)
-            || (is_spreadsheet_ext(&entry_ext) && entry_ext != ".csv" && entry_ext != ".tsv")
-            || entry_ext == ".gz";
-
-        let fast_chunk_only = mode == "hex"
-            || mode == "info"
-            || mode == "strings"
-            || (entry_size > TEXT_CHUNK_BYTES as u64 && (mode == "text" || !is_binary_container));
-
-        let (buf, partial, sample_len) = if mode == "hex" || mode == "info" {
-            let probe_cap = (HEADER_PROBE_BYTES as u64).min(entry_size);
-            let b = read_bounded(entry.take(probe_cap), HEADER_PROBE_BYTES as u64)?;
-            (b, false, None)
-        } else if fast_chunk_only && entry_size > TEXT_CHUNK_BYTES as u64 {
-            let b = read_bounded(entry.take(TEXT_CHUNK_BYTES as u64), TEXT_CHUNK_BYTES as u64)?;
-            let n = b.len();
-            (b, true, Some(n))
-        } else {
-            let b = read_bounded(entry, MAX_DECOMPRESS_BYTES)?;
-            (b, false, None)
-        };
 
         return inspect_buffer(
             &buf,
@@ -955,8 +1677,15 @@ pub fn read_file_request(req: ReadRequest) -> Result<FileResponse, String> {
     let uses_raw_or_disk_stream = mode == "auto" && (
         ext == ".pdf" || magic_kind == Some("pdf")
         || is_image_ext(&ext) || magic_kind == Some("image")
+        || is_video_ext(&ext) || magic_kind == Some("video")
+        || is_audio_ext(&ext) || magic_kind == Some("audio")
+        || is_font_ext(&ext) || magic_kind == Some("font")
+        || is_model3d_ext(&ext) || magic_kind == Some("model3d")
         || magic_kind == Some("sqlite") || ext == ".sqlite" || ext == ".sqlite3"
+        || magic_kind == Some("parquet") || ext == ".parquet"
         || magic_kind == Some("zip") || is_pure_archive_ext(&ext) || is_office_container_ext(&ext)
+        || magic_kind == Some("7z") || magic_kind == Some("rar") || is_external_archive_ext(&ext)
+        || magic_kind == Some("ole2")
         || (is_spreadsheet_ext(&ext) && ext != ".csv" && ext != ".tsv")
         || magic_kind == Some("gzip") || ext == ".gz"
     );
@@ -1030,13 +1759,17 @@ pub fn read_raw_bytes(
     length: Option<u64>,
 ) -> Result<Vec<u8>, String> {
     if let Some(entry_path) = archive_entry {
+        validate_archive_entry_name(entry_path)?;
         let file = File::open(file_path).map_err(|e| e.to_string())?;
-        let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-        let entry = archive.by_name(entry_path).map_err(|e| e.to_string())?;
-        if entry.size() > MAX_DECOMPRESS_BYTES {
-            return Err(format!("Archive entry exceeds {} MB safety limit", MAX_DECOMPRESS_BYTES / (1024 * 1024)));
-        }
-        let full = read_bounded(entry, MAX_DECOMPRESS_BYTES)?;
+        let full = if let Ok(mut archive) = ZipArchive::new(file) {
+            let entry = archive.by_name(entry_path).map_err(|e| e.to_string())?;
+            if entry.size() > MAX_DECOMPRESS_BYTES {
+                return Err(format!("Archive entry exceeds {} MB safety limit", MAX_DECOMPRESS_BYTES / (1024 * 1024)));
+            }
+            read_bounded(entry, MAX_DECOMPRESS_BYTES)?
+        } else {
+            read_external_archive_entry(Path::new(file_path), entry_path)?
+        };
         if let (Some(off), Some(len)) = (offset, length) {
             let start = (off as usize).min(full.len());
             let end = (start.saturating_add(len as usize)).min(full.len());
@@ -1084,10 +1817,14 @@ pub fn read_hex_slice(file_path: &str, archive_entry: Option<&str>, offset: u64,
     let safe_len = length.clamp(16, 65536);
 
     if let Some(entry_path) = archive_entry {
+        validate_archive_entry_name(entry_path)?;
         let file = File::open(file_path).map_err(|e| e.to_string())?;
-        let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-        let entry = archive.by_name(entry_path).map_err(|e| e.to_string())?;
-        let full = read_bounded(entry, MAX_DECOMPRESS_BYTES)?;
+        let full = if let Ok(mut archive) = ZipArchive::new(file) {
+            let entry = archive.by_name(entry_path).map_err(|e| e.to_string())?;
+            read_bounded(entry, MAX_DECOMPRESS_BYTES)?
+        } else {
+            read_external_archive_entry(Path::new(file_path), entry_path)?
+        };
         let total = full.len() as u64;
         let start = (offset as usize).min(full.len());
         let end = (start + safe_len).min(full.len());
@@ -1166,4 +1903,242 @@ mod tests {
         let blocked = read_bounded(GzDecoder::new(gz.as_slice()), 1024);
         assert!(blocked.is_err());
     }
+
+    #[test]
+    fn test_archive_entry_validation_and_cbz_detection() {
+        assert!(validate_archive_entry_name("chapter1/001.jpg").is_ok());
+        assert!(validate_archive_entry_name("../secret.txt").is_err());
+        assert!(validate_archive_entry_name("a/../../b").is_err());
+        assert!(validate_archive_entry_name("..\\secret.txt").is_err());
+        assert!(validate_archive_entry_name("/etc/passwd").is_err());
+        assert!(validate_archive_entry_name("bad\0name.jpg").is_err());
+        assert!(is_comic_archive_ext(".cbz"));
+        assert!(is_comic_archive_ext(".cbr"));
+        assert!(!is_comic_archive_ext(".zip"));
+    }
+
+    #[test]
+    fn test_7z_native_encrypted_and_plain() {
+        let tmp = std::env::temp_dir().join("omnia_native_7z_test.7z");
+        let _ = fs::remove_file(&tmp);
+        {
+            let mut sz = sevenz_rust::SevenZWriter::create(&tmp).unwrap();
+            sz.set_content_methods(vec![
+                sevenz_rust::AesEncoderOptions::new(sevenz_rust::Password::from("secret7z")).into(),
+            ]);
+            let mut entry = sevenz_rust::SevenZArchiveEntry::default();
+            entry.name = "hello.txt".into();
+            entry.has_stream = true;
+            sz.push_archive_entry(entry, Some(b"Pure Rust 7z Secret Payload!".as_slice()))
+                .unwrap();
+            sz.finish().unwrap();
+        }
+        assert!(is_7z_archive(&tmp));
+        let (entries, is_enc) = list_7z_entries_native(&tmp, None).unwrap();
+        assert!(is_enc);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].path, "hello.txt");
+        assert!(read_7z_entry_native(&tmp, "hello.txt", Some("wrongpass")).is_err());
+        let plain = read_7z_entry_native(&tmp, "hello.txt", Some("secret7z")).unwrap();
+        assert_eq!(plain, b"Pure Rust 7z Secret Payload!");
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_log_tail_and_folder_search() {
+        let dir = std::env::temp_dir().join("omnia_folder_search_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        let f1 = dir.join("app.log");
+        let f2 = dir.join("sub/notes.txt");
+        fs::write(&f1, "INFO started\nERROR failed connection\n").unwrap();
+        fs::write(&f2, "Another line with ERROR inside\n").unwrap();
+
+        let res = search_directory_files(&dir, "error", false, 50).unwrap();
+        assert_eq!(res.matches.len(), 2);
+        assert_eq!(res.matches[0].line_number, 2);
+
+        let tail1 = read_log_tail_slice(f1.to_str().unwrap(), 0, "auto").unwrap();
+        assert!(tail1.text.contains("INFO started"));
+        fs::write(&f1, "INFO started\nERROR failed connection\nWARN disk 90%\n").unwrap();
+        let tail2 = read_log_tail_slice(f1.to_str().unwrap(), tail1.next_offset, "auto").unwrap();
+        assert!(!tail2.reset);
+        assert_eq!(tail2.text.trim(), "WARN disk 90%");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogTailResponse {
+    pub total_size: u64,
+    pub offset: u64,
+    pub next_offset: u64,
+    pub text: String,
+    pub reset: bool,
+}
+
+pub fn read_log_tail_slice(file_path: &str, offset: u64, encoding: &str) -> Result<LogTailResponse, String> {
+    let mut file = File::open(file_path).map_err(|e| e.to_string())?;
+    let total = file.metadata().map_err(|e| e.to_string())?.len();
+    let reset = total < offset;
+    let start = if reset {
+        total.saturating_sub(256 * 1024)
+    } else {
+        offset
+    };
+    let avail = total.saturating_sub(start);
+    let to_read = (avail as usize).min(1024 * 1024);
+    file.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; to_read];
+    if to_read > 0 {
+        file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+    }
+    let (text, _) = decode_buffer(&buf, encoding);
+    Ok(LogTailResponse {
+        total_size: total,
+        offset: start,
+        next_offset: start + (to_read as u64),
+        text,
+        reset,
+    })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSearchMatch {
+    pub file_path: String,
+    pub rel_path: String,
+    pub line_number: usize,
+    pub preview: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSearchResponse {
+    pub folder: String,
+    pub scanned_files: usize,
+    pub truncated: bool,
+    pub matches: Vec<FolderSearchMatch>,
+}
+
+fn should_skip_dir_name(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | "node_modules" | "target" | ".venv" | "venv" | "__pycache__" | ".next" | "dist" | "build"
+    )
+}
+
+pub fn search_directory_files(
+    folder_path: &Path,
+    query: &str,
+    case_sensitive: bool,
+    max_results: usize,
+) -> Result<FolderSearchResponse, String> {
+    let q_clean = query.trim();
+    if q_clean.is_empty() {
+        return Err("Search query cannot be empty.".into());
+    }
+    let root = fs::canonicalize(folder_path).map_err(|e| format!("Cannot open folder: {}", e))?;
+    if !root.is_dir() {
+        return Err("Selected path is not a folder.".into());
+    }
+
+    let cap = max_results.clamp(10, 500);
+    let needle = if case_sensitive {
+        q_clean.to_string()
+    } else {
+        q_clean.to_lowercase()
+    };
+
+    let mut stack = vec![root.clone()];
+    let mut visited_dirs = 0usize;
+    let mut scanned_files = 0usize;
+    let mut matches = Vec::new();
+    let mut truncated = false;
+
+    while let Some(dir) = stack.pop() {
+        if visited_dirs >= 2000 || scanned_files >= 5000 || matches.len() >= cap {
+            truncated = true;
+            break;
+        }
+        visited_dirs += 1;
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+        entries.sort_by_key(|e| e.file_name());
+
+        for entry in entries {
+            if matches.len() >= cap || scanned_files >= 5000 {
+                truncated = true;
+                break;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let name_str = entry.file_name().to_string_lossy().into_owned();
+            if meta.is_dir() {
+                if !should_skip_dir_name(&name_str) {
+                    stack.push(path);
+                }
+                continue;
+            }
+            if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_TEXT_INLINE_BYTES {
+                continue;
+            }
+            scanned_files += 1;
+
+            let Ok(mut f) = File::open(&path) else { continue };
+            let probe_len = (meta.len() as usize).min(4096);
+            let mut probe = vec![0u8; probe_len];
+            if f.read_exact(&mut probe).is_err() {
+                continue;
+            }
+            let (is_text, _) = detect_text_heuristic(&probe);
+            if !is_text {
+                continue;
+            }
+            let mut full = Vec::with_capacity(meta.len() as usize);
+            if f.seek(SeekFrom::Start(0)).is_err() || f.read_to_end(&mut full).is_err() {
+                continue;
+            }
+            let (text, _) = decode_buffer(&full, "auto");
+            let rel_path = path
+                .strip_prefix(&root)
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| name_str.clone());
+            let abs_path = path.to_string_lossy().into_owned();
+
+            for (idx, line) in text.lines().enumerate() {
+                let hit = if case_sensitive {
+                    line.contains(&needle)
+                } else {
+                    line.to_lowercase().contains(&needle)
+                };
+                if hit {
+                    let preview: String = line.trim().chars().take(220).collect();
+                    matches.push(FolderSearchMatch {
+                        file_path: abs_path.clone(),
+                        rel_path: rel_path.clone(),
+                        line_number: idx + 1,
+                        preview,
+                    });
+                    if matches.len() >= cap {
+                        truncated = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    matches.sort_by(|a, b| a.rel_path.cmp(&b.rel_path).then(a.line_number.cmp(&b.line_number)));
+    Ok(FolderSearchResponse {
+        folder: root.to_string_lossy().into_owned(),
+        scanned_files,
+        truncated,
+        matches,
+    })
 }

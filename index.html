@@ -10,38 +10,6 @@
 <body>
   <div class="app-shell">
     <header class="topbar">
-      <div class="topbar-group brand-cluster">
-        <div class="brand">
-          <svg class="brand-logo" viewBox="0 0 64 64" width="30" height="30" aria-label="Omnia Logo">
-            <defs>
-              <linearGradient id="ufrBg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#0f172a"/>
-                <stop offset="100%" stop-color="#2563eb"/>
-              </linearGradient>
-            </defs>
-            <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#ufrBg)"/>
-            <path d="M14 10h24l8 8v34H14z" fill="#f8fafc"/>
-            <path d="M38 10v8h8z" fill="#cbd5e1"/>
-            <rect x="19" y="22" width="18" height="3" rx="1" fill="#64748b"/>
-            <rect x="19" y="28" width="22" height="3.5" rx="1" fill="#facc15"/>
-            <rect x="19" y="35" width="16" height="3" rx="1" fill="#64748b"/>
-            <rect x="19" y="41" width="20" height="3" rx="1" fill="#94a3b8"/>
-            <circle cx="42" cy="40" r="10" fill="rgba(56,189,248,0.35)" stroke="#0ea5e9" stroke-width="3.5"/>
-            <line x1="49" y1="47" x2="57" y2="55" stroke="#0ea5e9" stroke-width="4.5" stroke-linecap="round"/>
-          </svg>
-          <div class="brand-text">
-            <span class="brand-title">Omnia</span>
-            <span class="brand-sub">One Reader for Everything</span>
-          </div>
-        </div>
-
-        <div class="cluster-pill file-nav-cluster">
-          <button id="btnOpen" class="btn btn-primary" title="Open any file (Ctrl+O)">Open File</button>
-          <button id="btnBackArchive" class="btn btn-sm btn-primary" style="display:none;" title="Return to archive file list">← Archive</button>
-          <button id="btnCloseFile" class="btn btn-sm btn-ghost" style="display:none;" title="Close current file">Close</button>
-        </div>
-      </div>
-
       <div class="file-title-bar">
         <span id="fileName" class="file-name">No file opened</span>
         <span id="dirtyDot" class="dirty-badge" style="display:none;">Unsaved</span>
@@ -49,32 +17,24 @@
       </div>
 
       <div class="topbar-group right-cluster">
-        <div class="cluster-pill edit-cluster">
-          <button id="btnEdit" class="btn btn-sm" style="display:none;" title="Edit plain text &amp; highlight">Edit</button>
-          <button id="btnSave" class="btn btn-sm btn-success" style="display:none;" title="Save changes (Ctrl+S)">Save</button>
-        </div>
-
-        <div id="modeFold" class="mode-fold" style="display:none;">
-          <button id="modeFoldBtn" type="button" class="tool-fold-toggle" title="Switch view mode (Smart / Text / Strings / Hex / Info)">
-            <span class="fold-icon">◫</span><span>View: Smart</span><span class="fold-caret">▾</span>
-          </button>
-          <div id="modePills" class="mode-pills" style="display:none;">
-            <button class="mode-pill active" data-mode="auto">Smart</button>
-            <button class="mode-pill" data-mode="text">Text</button>
-            <button class="mode-pill" data-mode="strings">Strings</button>
-            <button class="mode-pill" data-mode="hex">Hex</button>
-            <button class="mode-pill" data-mode="info">Info</button>
-          </div>
-        </div>
-
         <div class="cluster-pill util-cluster">
-          <button id="btnReveal" class="btn btn-sm btn-ghost" style="display:none;" title="Show in File Explorer">Folder</button>
+          <div id="modeFold" class="mode-fold" style="display:none;">
+            <button id="modeFoldBtn" type="button" class="tool-fold-toggle" title="Switch view mode (Smart / Text / Strings / Hex / Info)">
+              <span class="fold-icon">◫</span><span>View: Smart</span><span class="fold-caret">▾</span>
+            </button>
+            <div id="modePills" class="mode-pills" style="display:none;">
+              <button class="mode-pill active" data-mode="auto">Smart</button>
+              <button class="mode-pill" data-mode="text">Text</button>
+              <button class="mode-pill" data-mode="strings">Strings</button>
+              <button class="mode-pill" data-mode="hex">Hex</button>
+              <button class="mode-pill" data-mode="info">Info</button>
+            </div>
+          </div>
           <button id="btnSplit" class="btn btn-sm btn-ghost" style="display:none;" title="Compare two files side by side">⇄ Split</button>
-          <button id="btnReaderMode" class="btn btn-sm btn-ghost" style="display:none;" title="Full Screen Book Mode (F11)">Full Screen</button>
           <div id="themeFold" class="theme-fold">
             <button id="themeFoldBtn" type="button" class="theme-fold-btn" title="Choose App Theme">
               <span class="theme-swatch-dot" aria-hidden="true"></span>
-              <span id="themeFoldLabel">Theme: System</span>
+              <span id="themeFoldLabel">System</span>
               <span class="fold-caret">▾</span>
             </button>
             <div id="themeMenu" class="theme-menu">
@@ -87,6 +47,19 @@
               <button type="button" class="theme-opt" data-theme-choice="system">
                 <span class="theme-opt-dot system"></span>System
               </button>
+            </div>
+          </div>
+          <button id="btnReaderMode" class="btn btn-sm btn-ghost" style="display:none;" title="Full Screen Book Mode (F11)">Full Screen</button>
+          <div id="settingsFold" class="theme-fold">
+            <button id="btnSettings" type="button" class="btn btn-sm btn-ghost" title="Reader Settings &amp; Info">⚙ Settings</button>
+            <div id="settingsMenu" class="theme-menu settings-menu">
+              <div class="settings-section-title">Storage &amp; Shortcuts</div>
+              <button type="button" id="setClearRecentBtn" class="theme-opt">Clear Recent Files</button>
+              <div class="settings-divider"></div>
+              <div class="settings-meta">
+                <div><strong>Omnia</strong> — 100% Offline Reader</div>
+                <div style="opacity:0.75;margin-top:2px;">Shortcuts: Ctrl+O Open • Ctrl+F Find • Ctrl+S Save • Ctrl+Shift+F Search Folder</div>
+              </div>
             </div>
           </div>
         </div>
@@ -104,6 +77,34 @@
       <div class="subbar-anchor">
         <button id="btnSubBackArchive" class="btn btn-sm btn-primary" style="display:none;flex-shrink:0;" title="Return to archive file list">← Back to Archive</button>
         <div id="subbarLeft" class="subbar-left"></div>
+        <div class="cluster-pill edit-cluster">
+          <button id="btnEdit" class="btn btn-sm" style="display:none;" title="Edit &amp; annotate">Edit</button>
+          <button id="btnSave" class="btn btn-sm btn-success" style="display:none;" title="Save / Export options (Ctrl+S saves locally)">Save / Export</button>
+          <!-- Compact Save / Export Dropdown Popover anchored beneath Save / Export -->
+          <div id="saveChoiceModal" class="save-choice-popover" style="display:none;">
+            <div class="save-choice-head">
+              <strong>Save / Export Options</strong>
+              <button id="saveChoiceCloseBtn" type="button" class="btn btn-sm btn-ghost">×</button>
+            </div>
+            <p id="saveChoiceMsg" class="save-choice-msg">
+              Your original file is never overwritten silently.
+            </p>
+            <div class="save-choice-actions">
+              <button id="saveChoiceLocalBtn" type="button" class="btn btn-sm btn-primary save-choice-opt">
+                <span>Save Annotations Locally</span>
+                <span class="save-choice-sub">Ctrl+S • Safe</span>
+              </button>
+              <button id="saveChoiceCopyBtn" type="button" class="btn btn-sm save-choice-opt">
+                <span>Save Copy / Export...</span>
+                <span class="save-choice-sub">_annotated copy</span>
+              </button>
+              <button id="saveChoiceOverwriteBtn" type="button" class="btn btn-sm btn-danger save-choice-opt">
+                <span>Overwrite Original...</span>
+                <span class="save-choice-sub">Asks confirm</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="subbarRight" class="subbar-right">
         <div class="search-box" id="findBox" style="display:none;">
@@ -129,6 +130,7 @@
             <button id="splitFindPrev" type="button" class="find-nav-btn" title="Previous match in right PDF">▲</button>
             <button id="splitFindNext" type="button" class="find-nav-btn" title="Next match in right PDF">▼</button>
           </div>
+          <button id="splitDiffBtn" type="button" class="btn btn-sm btn-ghost" title="Compare line-by-line differences between Left &amp; Right">Diff</button>
           <button id="splitSyncBtn" type="button" class="btn btn-sm btn-primary" title="Sync scroll between both files">Sync: ON</button>
           <button id="splitCloseBtn" type="button" class="btn btn-sm btn-ghost" title="Exit split mode">×</button>
         </div>
@@ -136,10 +138,68 @@
     </div>
 
     <main id="workspace" class="workspace">
+      <aside id="activityRail" class="activity-rail" aria-label="Workspace Navigation">
+        <button id="railFolderBtn" type="button" class="rail-btn" title="Folder Explorer &amp; Reveal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button id="railSearchBtn" type="button" class="rail-btn" title="Search Across Folder (Ctrl+Shift+F)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        </button>
+        <button id="railBookmarksBtn" type="button" class="rail-btn" title="Bookmarks &amp; Reading Position">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+      </aside>
+
+      <aside id="activityDrawer" class="activity-drawer" style="display:none;">
+        <div class="drawer-header">
+          <span id="drawerTitle" class="drawer-title">Folder</span>
+          <button id="drawerCloseBtn" type="button" class="btn btn-sm btn-ghost" title="Collapse drawer">×</button>
+        </div>
+
+        <div id="drawerPaneFolder" class="drawer-pane" style="display:none;">
+          <div class="drawer-section">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button id="fdPickBtn" type="button" class="btn btn-sm btn-primary">Open Folder...</button>
+              <button id="btnReveal" type="button" class="btn btn-sm" style="display:none;" title="Show active file in OS Explorer">Reveal Active</button>
+            </div>
+            <div id="fdPathRow" class="fs-folder-path" style="margin-top:6px;">No folder opened yet</div>
+            <button id="fdUpBtn" type="button" class="btn btn-sm btn-ghost" style="display:none;margin-top:4px;">↑ Parent Folder</button>
+          </div>
+          <div id="fdList" class="drawer-list"></div>
+        </div>
+
+        <div id="drawerPaneSearch" class="drawer-pane" style="display:none;">
+          <div class="drawer-section">
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button id="fsPickBtn" type="button" class="btn btn-sm">Choose Folder...</button>
+              <label class="fs-case-lbl"><input id="fsCaseChk" type="checkbox" /> Aa</label>
+            </div>
+            <div id="fsFolderPath" class="fs-folder-path" style="margin-top:6px;">No folder selected</div>
+            <div class="fs-query-row" style="margin-top:8px;">
+              <input id="fsQueryInput" type="text" class="text-input" style="flex:1;min-width:0;" placeholder="Search files in folder..." />
+              <button id="fsRunBtn" type="button" class="btn btn-sm btn-primary">Go</button>
+            </div>
+            <div id="fsStatus" class="fs-status" style="margin-top:6px;">Choose a folder to search local files.</div>
+          </div>
+          <div id="fsResults" class="fs-results drawer-list"></div>
+        </div>
+
+        <div id="drawerPaneBookmarks" class="drawer-pane" style="display:none;">
+          <div class="drawer-section">
+            <div class="bm-add-row">
+              <input id="bmLabelInput" type="text" class="text-input" style="min-width:0;" placeholder="Bookmark name..." />
+              <button id="bmAddBtn" type="button" class="btn btn-sm btn-primary">+ Save</button>
+            </div>
+          </div>
+          <div id="bmList" class="bm-list drawer-list"></div>
+        </div>
+      </aside>
+
+      <div class="workspace-stage">
       <div id="welcomeView" class="welcome">
         <div class="welcome-grid">
           <section class="drop-card" id="dropCard">
-            <div class="hero-badge">All-in-One Document &amp; File Workspace</div>
+            <div class="hero-badge">100% Offline &amp; Private Workspace</div>
             <div class="drop-icon" aria-hidden="true">
               <svg viewBox="0 0 64 64" width="54" height="54">
                 <defs>
@@ -155,16 +215,20 @@
                 <rect x="23" y="39" width="14" height="3" rx="1.5" fill="#64748b"/>
               </svg>
             </div>
-            <h1>Read, Annotate &amp; Inspect Every File</h1>
+            <h1>Omnia</h1>
+            <p class="hero-subtitle">One Reader for Everything — 100% Offline &amp; Private</p>
             <p class="hero-lead">
-              Drop any file anywhere in this window or browse your PC. Seamlessly read documents, edit plain text, highlight in 4 colors, or enter distraction-free Full Screen Book Mode.
+              Drag and drop any file or folder anywhere in this window. Inspect documents, spreadsheets, archives, media, 3D models, and binary files locally on your device.
             </p>
             <div class="hero-cta-row">
-              <button id="btnOpenHero" class="btn btn-primary btn-hero">Open Any File</button>
-              <span class="drop-hint">or drag &amp; drop a file here</span>
+              <button id="btnOpenHero" type="button" class="btn btn-primary btn-hero">Open File (Ctrl+O)</button>
+              <button id="btnOpenFolderHero" type="button" class="btn btn-hero">Open Folder</button>
+              <button id="btnCmdPaletteHero" type="button" class="btn btn-hero">Command Palette (Ctrl+K)</button>
             </div>
+            <span class="drop-hint">or drag &amp; drop a file or folder here</span>
             <div class="shortcut-strip">
               <span class="shortcut-item"><kbd>Ctrl+O</kbd> Open</span>
+              <span class="shortcut-item"><kbd>Ctrl+K</kbd> Commands</span>
               <span class="shortcut-item"><kbd>Ctrl+F</kbd> Search</span>
               <span class="shortcut-item"><kbd>Ctrl+S</kbd> Save</span>
               <span class="shortcut-item"><kbd>F11</kbd> Book Mode</span>
@@ -182,18 +246,19 @@
                 <div class="cap-desc">Excel (.xlsx, .xls, .ods), large CSV/TSV, SQLite (.db, .sqlite)</div>
               </div>
               <div class="cap-card">
-                <div class="cap-title">Archives &amp; Assets</div>
-                <div class="cap-desc">ZIP, JAR, APK, GZ with instant browse &amp; Images (PNG, JPG, SVG, WEBP)</div>
+                <div class="cap-title">Archives, Comics &amp; DBs</div>
+                <div class="cap-desc">ZIP, CBZ/CBR comics, 7Z, RAR, GZ, SQLite &amp; Parquet tables, Images</div>
               </div>
               <div class="cap-card">
-                <div class="cap-title">Code &amp; Binary Inspector</div>
-                <div class="cap-desc">Source code, JSON, Markdown, HTML, Logs, Hex Dump &amp; Extracted Strings</div>
+                <div class="cap-title">Code, Data Trees &amp; Logs</div>
+                <div class="cap-desc">JSON/YAML/XML/TOML trees, Live Log Tail, Folder Search (Ctrl+Shift+F) &amp; Hex</div>
               </div>
             </div>
 
             <div id="recentBox" class="recent-box" style="display:none;">
               <div class="recent-header">
                 <h3>Recent Files</h3>
+                <button id="btnClearRecent" type="button" class="btn btn-sm btn-ghost" title="Clear recent files and persisted path permissions">Clear History</button>
               </div>
               <div id="recentList" class="recent-list"></div>
             </div>
@@ -206,11 +271,12 @@
         <div id="splitResizer" class="split-resizer" style="display:none;" title="Drag to resize split panes"></div>
         <section id="splitPane" class="split-pane" style="display:none;"></section>
       </div>
+      </div>
     </main>
 
     <footer class="statusbar">
       <span id="statusLeft">Ready — drop any file or press Ctrl+O</span>
-      <span id="statusRight">Omnia — One Reader for Everything</span>
+      <span id="statusRight">100% Offline • Sandboxed</span>
     </footer>
   </div>
 
@@ -242,6 +308,47 @@
         <button id="modalKeep" class="btn btn-primary">Keep &amp; Save (Ctrl+S)</button>
         <button id="modalDiscard" class="btn btn-danger">Discard</button>
         <button id="modalCancel" class="btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Password Prompt Modal (Memory-only, never persisted) -->
+  <div id="passwordModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card modal-wide">
+      <h3 id="pwModalTitle">Encrypted File</h3>
+      <p id="pwModalMsg" style="font-size:13px;color:var(--text-muted);margin:6px 0 10px;">Enter the password to decrypt this file in memory (your password is never saved to disk).</p>
+      <div id="pwModalError" style="display:none;color:#fca5a5;font-size:12.5px;margin-bottom:8px;"></div>
+      <input id="pwModalInput" type="password" class="text-input" style="width:100%;margin-bottom:12px;" placeholder="Password..." />
+      <div class="modal-actions">
+        <button id="pwModalUnlock" type="button" class="btn btn-primary">Unlock in Memory</button>
+        <button id="pwModalCancel" type="button" class="btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Explicit Overwrite Confirmation Modal -->
+  <div id="confirmModal" class="modal-backdrop" style="display:none;">
+    <div class="modal-card modal-wide">
+      <h3 id="confirmTitle">Overwrite Original File?</h3>
+      <p id="confirmMsg" style="font-size:13px;color:var(--text-muted);margin:8px 0 14px;"></p>
+      <div class="modal-actions">
+        <button id="confirmYesBtn" type="button" class="btn btn-danger">Yes, Overwrite Original</button>
+        <button id="confirmCancelBtn" type="button" class="btn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Command Palette Modal (Ctrl+K / Ctrl+P) -->
+  <div id="cmdPaletteModal" class="modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="modal-card cmd-palette-card">
+      <div class="cmd-palette-search-wrap">
+        <input id="cmdPaletteInput" class="cmd-palette-input" type="text" placeholder="Type a command, view, or open tab name..." autocomplete="off" spellcheck="false" />
+      </div>
+      <div id="cmdPaletteList" class="cmd-palette-list" role="listbox"></div>
+      <div class="cmd-palette-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+        <span><kbd>Enter</kbd> Run</span>
+        <span><kbd>Esc</kbd> Close</span>
       </div>
     </div>
   </div>

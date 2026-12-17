@@ -3,6 +3,36 @@ import mammoth from 'mammoth';
 import * as XLSX from 'xlsx';
 import DOMPurify from 'dompurify';
 
+const MAX_JSZIP_ENTRY_BYTES = 128 * 1024 * 1024;
+
+async function readZipEntryTextBounded(zipEntry, label = 'archive entry') {
+  if (!zipEntry) return '';
+  const declared = Number(zipEntry._data?.uncompressedSize);
+  if (Number.isFinite(declared) && declared > MAX_JSZIP_ENTRY_BYTES) {
+    throw new Error(`Archive entry "${label}" exceeds 128 MB decompression limit.`);
+  }
+  const bytes = await zipEntry.async('uint8array');
+  if (bytes.byteLength > MAX_JSZIP_ENTRY_BYTES) {
+    throw new Error(`Archive entry "${label}" exceeds 128 MB decompression limit.`);
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
+function normalizeEpubPath(baseDir, relHref) {
+  const combined = baseDir && baseDir !== '.' ? `${baseDir}/${relHref}` : String(relHref || '');
+  const out = [];
+  for (const seg of combined.split(/[\\/]+/)) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (out.length === 0) return null;
+      out.pop();
+    } else {
+      out.push(seg);
+    }
+  }
+  return out.join('/');
+}
+
 export function uint8ArrayToBase64(bytes) {
   let bin = '';
   const chunk = 0x8000;
@@ -37,8 +67,12 @@ export function sanitizeHtml(html) {
     return s;
   }
   return DOMPurify.sanitize(s, {
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'base', 'meta'],
-    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'srcdoc']
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link'],
+    FORBID_ATTR: [
+      'onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur',
+      'srcdoc', 'style', 'formaction', 'xlink:href'
+    ],
+    ALLOW_UNKNOWN_PROTOCOLS: false
   });
 }
 
@@ -146,22 +180,321 @@ export function stripRtf(rtfText) {
   return out.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export function parseSpreadsheetBytes(bytes, formatLabel = 'Spreadsheet') {
+function colRefToIndex(ref) {
+  const m = String(ref || '').match(/^([A-Za-z]+)/);
+  if (!m) return -1;
+  const letters = m[1].toUpperCase();
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) {
+    idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return idx - 1;
+}
+
+function extractXmlTagText(xml, tagName) {
+  const re = new RegExp(`<${tagName}\\b[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'gi');
+  const parts = [];
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    parts.push(decodeXmlEntities(m[1]));
+  }
+  return parts.join('');
+}
+
+function parseSharedStringsXml(xml) {
+  const strings = [];
+  const siRe = /<si\b[^>]*>([\s\S]*?)(?:<\/si>|$)/gi;
+  let m;
+  while ((m = siRe.exec(xml)) !== null) {
+    const inner = m[1];
+    if (!inner && m[0].length === 0) break;
+    strings.push(extractXmlTagText(inner, 't'));
+    if (m.index + m[0].length >= xml.length) break;
+  }
+  return strings;
+}
+
+function parseWorksheetXmlPartial(xml, sharedStrings, maxRows = 5000) {
+  const rows = [];
+  let totalRows = 0;
+  let partialTail = false;
+  let errorCells = 0;
+  const rowRe = /<row\b([^>]*)>([\s\S]*?)(<\/row>|$)/gi;
+  let rm;
+  while ((rm = rowRe.exec(xml)) !== null) {
+    if (rm[3] !== '</row>') partialTail = true;
+    const rowBody = rm[2] || '';
+    const cells = [];
+    const cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)(?:<\/c>|$))/gi;
+    let cm;
+    let seqCol = 0;
+    while ((cm = cellRe.exec(rowBody)) !== null) {
+      let targetCol = seqCol;
+      let val = '';
+      try {
+        const attrs = cm[1] || '';
+        const body = cm[2] || '';
+        const refM = attrs.match(/\br\s*=\s*["']([^"']+)["']/i);
+        const typeM = attrs.match(/\bt\s*=\s*["']([^"']+)["']/i);
+        const colIdx = refM ? colRefToIndex(refM[1]) : seqCol;
+        targetCol = colIdx >= 0 ? colIdx : seqCol;
+        seqCol = targetCol + 1;
+
+        const cellType = typeM ? typeM[1] : '';
+        if (cellType === 'inlineStr') {
+          val = extractXmlTagText(body, 't');
+        } else {
+          const vMatch = body.match(/<v\b[^>]*>([\s\S]*?)(?:<\/v>|$)/i);
+          const rawV = vMatch ? decodeXmlEntities(vMatch[1]) : '';
+          if (cellType === 's') {
+            const sIdx = parseInt(rawV, 10);
+            if (!Number.isFinite(sIdx) || sIdx < 0 || sIdx >= sharedStrings.length) {
+              errorCells++;
+              val = '#REF!';
+            } else {
+              val = sharedStrings[sIdx];
+            }
+          } else if (cellType === 'b') {
+            val = rawV === '1' ? 'TRUE' : rawV === '0' ? 'FALSE' : rawV;
+          } else if (cellType === 'e') {
+            errorCells++;
+            val = rawV || '#REF!';
+          } else if (cellType === 'n' || (!cellType && rawV !== '' && /nan/i.test(rawV))) {
+            if (rawV !== '' && !Number.isFinite(Number(rawV))) {
+              errorCells++;
+              val = '#REF!';
+            } else {
+              val = rawV;
+            }
+          } else {
+            val = rawV;
+          }
+        }
+      } catch {
+        errorCells++;
+        val = '#REF!';
+        seqCol = targetCol + 1;
+      }
+      if (targetCol < 512) {
+        while (cells.length <= targetCol) cells.push('');
+        cells[targetCol] = val;
+      }
+      if (cm.index + cm[0].length >= rowBody.length) break;
+    }
+    if (cells.length > 0) {
+      totalRows++;
+      if (rows.length < maxRows) rows.push(cells);
+    }
+    if (rm.index + rm[0].length >= xml.length) break;
+  }
+  return { rows, totalRows, truncated: totalRows > maxRows, partialTail, errorCells };
+}
+
+async function recoverPartialXlsx(bytes, formatLabel) {
+  let zip;
+  try {
+    zip = await JSZip.loadAsync(bytes);
+  } catch {
+    return null;
+  }
+
+  let sharedStrings = [];
+  const ssFile = zip.file(/^xl\/sharedStrings\.xml$/i)[0];
+  if (ssFile) {
+    try {
+      sharedStrings = parseSharedStringsXml(await readZipEntryTextBounded(ssFile, 'xl/sharedStrings.xml'));
+    } catch {
+      sharedStrings = [];
+    }
+  }
+
+  const relTargets = new Map();
+  const relsFile = zip.file(/^xl\/_rels\/workbook\.xml\.rels$/i)[0];
+  if (relsFile) {
+    try {
+      const relsXml = await readZipEntryTextBounded(relsFile, 'xl/_rels/workbook.xml.rels');
+      const relRe = /<Relationship\b([^>]*)/gi;
+      let m;
+      while ((m = relRe.exec(relsXml)) !== null) {
+        const idM = m[1].match(/\bId\s*=\s*["']([^"']+)["']/i);
+        const tgtM = m[1].match(/\bTarget\s*=\s*["']([^"']+)["']/i);
+        if (idM && tgtM) {
+          const cleanTgt = tgtM[1].replace(/^\/+/, '');
+          relTargets.set(idM[1], cleanTgt.startsWith('xl/') ? cleanTgt : `xl/${cleanTgt}`);
+        }
+      }
+    } catch {
+      // ignore malformed rels
+    }
+  }
+
+  const orderedSheets = [];
+  const seenPaths = new Set();
+  const wbFile = zip.file(/^xl\/workbook\.xml$/i)[0];
+  if (wbFile) {
+    try {
+      const wbXml = await readZipEntryTextBounded(wbFile, 'xl/workbook.xml');
+      const shRe = /<sheet\b([^>]*)/gi;
+      let m;
+      let idx = 1;
+      while ((m = shRe.exec(wbXml)) !== null) {
+        const nameM = m[1].match(/\bname\s*=\s*["']([^"']+)["']/i);
+        const ridM = m[1].match(/\br:id\s*=\s*["']([^"']+)["']/i);
+        const path = (ridM && relTargets.get(ridM[1])) || `xl/worksheets/sheet${idx}.xml`;
+        if (zip.file(path) && !seenPaths.has(path)) {
+          seenPaths.add(path);
+          orderedSheets.push({ name: decodeXmlEntities(nameM ? nameM[1] : `Sheet ${idx}`), path });
+        }
+        idx++;
+      }
+    } catch {
+      // ignore malformed workbook.xml
+    }
+  }
+
+  const allWs = Object.keys(zip.files)
+    .filter(p => /^xl\/worksheets\/[^/]+\.xml$/i.test(p) && !seenPaths.has(p))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  for (const p of allWs) {
+    const base = p.split('/').pop().replace(/\.xml$/i, '');
+    orderedSheets.push({ name: base, path: p });
+  }
+
+  if (orderedSheets.length === 0) return null;
+
+  const sheets = [];
+  let totalRecoveredRows = 0;
+  let hadPartialTail = false;
+  let totalErrorCells = 0;
+  for (const item of orderedSheets) {
+    const zf = zip.file(item.path);
+    if (!zf) continue;
+    try {
+      const xml = await readZipEntryTextBounded(zf, item.path);
+      const parsed = parseWorksheetXmlPartial(xml, sharedStrings, 5000);
+      if (parsed.partialTail) hadPartialTail = true;
+      totalErrorCells += parsed.errorCells || 0;
+      totalRecoveredRows += parsed.rows.length;
+      sheets.push({
+        name: item.name,
+        totalRows: parsed.totalRows,
+        truncated: parsed.truncated,
+        rows: parsed.rows
+      });
+    } catch {
+      // skip unreadable sheet
+    }
+  }
+
+  if (sheets.length === 0) return null;
+
+  return {
+    viewer: 'spreadsheet',
+    formatLabel: `${formatLabel} (Recovered)`,
+    sheets,
+    recovered: true,
+    recoveryWarning: `Partial Recovery Mode: Workbook XML or formatting was damaged${hadPartialTail ? ' (truncated tail salvaged)' : ''}. Recovered ${sheets.length} sheet(s), ${totalRecoveredRows.toLocaleString()} row(s)${totalErrorCells > 0 ? `, ${totalErrorCells} broken cell(s) marked #REF!` : ''}.`
+  };
+}
+
+export async function parseSpreadsheetBytes(bytes, formatLabel = 'Spreadsheet') {
   try {
     const wb = XLSX.read(bytes, { type: 'array', cellDates: true });
-    const sheets = wb.SheetNames.map(name => {
-      const ws = wb.Sheets[name];
-      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-      const totalRows = rows.length;
-      const cappedRows = rows.slice(0, 5000).map(r =>
-        r.map(cell => (cell instanceof Date ? cell.toISOString().slice(0, 19).replace('T', ' ') : String(cell ?? '')))
-      );
-      return { name, totalRows, truncated: totalRows > 5000, rows: cappedRows };
-    });
-    return { viewer: 'spreadsheet', formatLabel, sheets };
+    const sheets = [];
+    let sheetFailure = false;
+    let totalErrorCells = 0;
+    for (const name of wb.SheetNames) {
+      try {
+        const ws = wb.Sheets[name];
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        const totalRows = rows.length;
+        const cappedRows = rows.slice(0, 5000).map(r =>
+          r.map(cell => {
+            try {
+              if (cell instanceof Date) {
+                return Number.isNaN(cell.getTime()) ? '#REF!' : cell.toISOString().slice(0, 19).replace('T', ' ');
+              }
+              if (typeof cell === 'number' && !Number.isFinite(cell)) {
+                totalErrorCells++;
+                return '#REF!';
+              }
+              return String(cell ?? '');
+            } catch {
+              totalErrorCells++;
+              return '#REF!';
+            }
+          })
+        );
+        sheets.push({ name, totalRows, truncated: totalRows > 5000, rows: cappedRows });
+      } catch {
+        sheetFailure = true;
+      }
+    }
+    if (sheetFailure || sheets.length === 0) {
+      const recovered = await recoverPartialXlsx(bytes, formatLabel);
+      if (recovered) {
+        if (sheets.length > 0 && recovered.sheets.length < sheets.length) {
+          return { viewer: 'spreadsheet', formatLabel: `${formatLabel} (Partial)`, sheets, recovered: true, recoveryWarning: 'Partial Recovery Mode: Some damaged sheets could not be parsed.' };
+        }
+        return recovered;
+      }
+    }
+    if (sheets.length > 0) {
+      return {
+        viewer: 'spreadsheet',
+        formatLabel,
+        sheets,
+        recovered: totalErrorCells > 0,
+        recoveryWarning: totalErrorCells > 0 ? `Partial Recovery Mode: ${totalErrorCells} broken cell(s) isolated as #REF!.` : null
+      };
+    }
   } catch {
-    throw new Error('Unable to read spreadsheet: This spreadsheet file appears to be corrupted or uses an unsupported format.');
+    const recovered = await recoverPartialXlsx(bytes, formatLabel);
+    if (recovered) return recovered;
   }
+  throw new Error('Unable to read spreadsheet: This spreadsheet file appears to be corrupted or uses an unsupported format.');
+}
+
+export function shouldNeutralizeCell(val) {
+  const s = String(val ?? '');
+  if (!s) return false;
+  if (/^[+-]?\d+(\.\d+)?$/.test(s)) return false;
+  if (/^\+[\d\s\-().]{6,20}$/.test(s)) return false;
+  if (/^@[A-Za-z0-9_.-]+$/.test(s)) return false;
+  if (s.startsWith('=')) return true;
+  if (/^[+\-@]/.test(s)) {
+    return /^[+\-@]\s*(?:[A-Za-z_][A-Za-z0-9_.]*\s*\(|.*\||.*\d\s*[+\-*/^=<>]|\s*[=(])/.test(s) || /^[+\-@]=/.test(s);
+  }
+  if (/^[\t\r]/.test(s)) {
+    return /^[\t\r]+\s*(?:[=+\-@]|.*\|)/.test(s);
+  }
+  return false;
+}
+
+export function exportTableToCsv(rows, { neutralizeFormulas = true } = {}) {
+  return (rows || [])
+    .map(r =>
+      (r || [])
+        .map(cell => {
+          let s = String(cell ?? '');
+          if (neutralizeFormulas && shouldNeutralizeCell(s)) s = `'${s}`;
+          return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+        })
+        .join(',')
+    )
+    .join('\r\n');
+}
+
+export function exportTableToXlsxBytes(sheetName, rows, { neutralizeFormulas = true } = {}) {
+  const wb = XLSX.utils.book_new();
+  const safeRows = neutralizeFormulas
+    ? (rows || []).map(r => (r || []).map(cell => (shouldNeutralizeCell(cell) ? `'${String(cell)}` : cell)))
+    : (rows || []);
+  const ws = XLSX.utils.aoa_to_sheet(safeRows);
+  const safeName = String(sheetName || 'Sheet1').replace(/[\\/?*\[\]:]/g, '_').slice(0, 31) || 'Sheet1';
+  XLSX.utils.book_append_sheet(wb, ws, safeName);
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  return new Uint8Array(out);
 }
 
 export function parseCsvText(text, isTsv = false, maxRows = 5000) {
@@ -244,6 +577,10 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
   }
 
   if (ext === '.docx' || zip.file('word/document.xml')) {
+    const docEntry = zip.file('word/document.xml');
+    if (docEntry && Number(docEntry._data?.uncompressedSize) > MAX_JSZIP_ENTRY_BYTES) {
+      throw new Error('Archive entry "word/document.xml" exceeds 128 MB decompression limit.');
+    }
     try {
       const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       const res = await mammoth.convertToHtml({ arrayBuffer: ab });
@@ -261,7 +598,7 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
   }
 
   if (ext === '.xlsx' || ext === '.xlsm' || ext === '.ods' || zip.file('xl/workbook.xml')) {
-    return parseSpreadsheetBytes(bytes, ext === '.ods' ? 'OpenDocument Spreadsheet (.ods)' : 'Excel Workbook');
+    return await parseSpreadsheetBytes(bytes, ext === '.ods' ? 'OpenDocument Spreadsheet (.ods)' : 'Excel Workbook');
   }
 
   if (ext === '.pptx' || zip.file('ppt/presentation.xml')) {
@@ -272,7 +609,7 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
 
       const slides = [];
       for (const sp of slideFiles) {
-        const xml = await zip.file(sp).async('string');
+        const xml = await readZipEntryTextBounded(zip.file(sp), sp);
         const num = sp.match(/slide(\d+)\.xml/i)[1];
         const paragraphs = [];
         for (const pXml of (xml.match(/<a:p\b[\s\S]*?<\/a:p>/g) || [])) {
@@ -284,7 +621,7 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
         let notes = '';
         const np = `ppt/notesSlides/notesSlide${num}.xml`;
         if (zip.file(np)) {
-          const nXml = await zip.file(np).async('string');
+          const nXml = await readZipEntryTextBounded(zip.file(np), np);
           notes = (nXml.match(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g) || [])
             .map(t => decodeXmlEntities(t.replace(/^<a:t[^>]*>/, '').replace(/<\/a:t>$/, '')))
             .join(' ')
@@ -301,12 +638,12 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
   if (ext === '.odt' || ext === '.odp' || zip.file('content.xml')) {
     try {
       const mimeFile = zip.file('mimetype');
-      const mimeVal = mimeFile ? (await mimeFile.async('string')).trim() : '';
+      const mimeVal = mimeFile ? (await readZipEntryTextBounded(mimeFile, 'mimetype')).trim() : '';
       if (mimeVal.includes('spreadsheet')) {
-        return parseSpreadsheetBytes(bytes, 'OpenDocument Spreadsheet (.ods)');
+        return await parseSpreadsheetBytes(bytes, 'OpenDocument Spreadsheet (.ods)');
       }
       if (zip.file('content.xml')) {
-        const xml = await zip.file('content.xml').async('string');
+        const xml = await readZipEntryTextBounded(zip.file('content.xml'), 'content.xml');
         const blocks = [];
         for (const tag of (xml.match(/<text:(?:h|p)\b[\s\S]*?<\/text:(?:h|p)>/g) || [])) {
           const clean = decodeXmlEntities(tag.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
@@ -328,12 +665,13 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
 
   if (ext === '.epub' || zip.file('META-INF/container.xml')) {
     try {
-      const containerXml = await zip.file('META-INF/container.xml').async('string');
+      const containerXml = await readZipEntryTextBounded(zip.file('META-INF/container.xml'), 'META-INF/container.xml');
       const rootMatch = containerXml.match(/full-path=["']([^"']+)["']/i);
       if (rootMatch) {
-        const opfPath = rootMatch[1];
+        const opfPath = normalizeEpubPath('', rootMatch[1]);
+        if (!opfPath || !zip.file(opfPath)) throw new Error('Invalid EPUB OPF path.');
         const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/')) : '.';
-        const opfXml = await zip.file(opfPath).async('string');
+        const opfXml = await readZipEntryTextBounded(zip.file(opfPath), opfPath);
         const titleMatch = opfXml.match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/i);
         const bookTitle = titleMatch ? decodeXmlEntities(titleMatch[1].trim()) : 'EPUB Book';
 
@@ -356,10 +694,11 @@ export async function parseZipOrOfficeBytes(bytes, resp) {
         for (const id of spineIds) {
           const href = manifest[id];
           if (!href) continue;
-          const fullPath = opfDir === '.' ? href : `${opfDir}/${href}`.replace(/\/+/g, '/');
+          const fullPath = normalizeEpubPath(opfDir, href.split('#')[0]);
+          if (!fullPath) continue;
           const cf = zip.file(fullPath);
           if (!cf) continue;
-          const rawHtml = await cf.async('string');
+          const rawHtml = await readZipEntryTextBounded(cf, fullPath);
           const bodyMatch = rawHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
           const safeBody = sanitizeHtml(bodyMatch ? bodyMatch[1] : rawHtml);
           if (safeBody.replace(/<[^>]+>/g, '').trim()) {
